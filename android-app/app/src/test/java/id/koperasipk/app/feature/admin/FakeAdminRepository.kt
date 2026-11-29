@@ -55,6 +55,7 @@ import id.koperasipk.app.feature.admin.data.UpdateBarangRequest
 import id.koperasipk.app.feature.admin.data.UpdatePkmRequest
 import id.koperasipk.app.feature.admin.data.UpdateUserRequest
 import id.koperasipk.app.feature.admin.data.WriteOffExpiredRequest
+import kotlinx.coroutines.CompletableDeferred
 
 /**
  * Fake in-memory implementation of [AdminRepository] for ViewModel unit tests.
@@ -105,11 +106,24 @@ class FakeAdminRepository : AdminRepository {
     var deleteApiKeyResult: ApiResult<String> = ApiResult.Success("API Key dihapus")
     var testGatewayResult: ApiResult<String> = ApiResult.Success("{\"status\":\"ok\"}")
 
+    // ─── Optional suspend gates for concurrency / double-submit tests ─────────
+    var writeDelayGate: CompletableDeferred<Unit>? = null
+    var testGatewayGate: CompletableDeferred<Unit>? = null
+
     // ─── Call trackers ────────────────────────────────────────────────────────
     val tambahBarangCalls = mutableListOf<TambahBarangRequest>()
     val updateBarangCalls = mutableListOf<UpdateBarangRequest>()
     val hapusBarangIds = mutableListOf<Int>()
     val restockCalls = mutableListOf<RestockBarangRequest>()
+    val bulkRestockCalls = mutableListOf<BulkRestockRequest>()
+    var riwayatRestockCallCount = 0
+    val mutasiStokCalls = mutableListOf<MutasiStokRequest>()
+    val autoRefillCalls = mutableListOf<AutoRefillRequest>()
+    val writeOffCalls = mutableListOf<WriteOffExpiredRequest>()
+    val submitOpnameCalls = mutableListOf<List<OpnameAdjustmentRequest>>()
+    val pkmAnalysisCalls = mutableListOf<Triple<Int, Int, String?>>()
+    val updatePkmCalls = mutableListOf<Pair<Int, Int>>()
+    val autoCalculatePkmCalls = mutableListOf<Pair<Int, Int>>()
     val tambahUserCalls = mutableListOf<TambahUserRequest>()
     val updateUserCalls = mutableListOf<UpdateUserRequest>()
     val hapusUserIds = mutableListOf<Int>()
@@ -121,20 +135,63 @@ class FakeAdminRepository : AdminRepository {
     val cashAdjCalls = mutableListOf<CashAdjustmentRequest>()
     val laporanCalls = mutableListOf<LaporanTransaksiRequest>()
     val assignJabatanCalls = mutableListOf<AssignJabatanRequest>()
+    val createApiKeyCalls = mutableListOf<CreateApiKeyRequest>()
+    val toggleApiKeyIds = mutableListOf<Int>()
+    val deleteApiKeyIds = mutableListOf<Int>()
+    val testGatewayCalls = mutableListOf<Pair<String, String>>()
 
     // ─── Implementation ───────────────────────────────────────────────────────
     override suspend fun getDashboardStats() = dashboardResult
     override suspend fun getBarang() = barangResult
-    override suspend fun tambahBarang(request: TambahBarangRequest) = tambahBarangCalls.add(request).let { tambahBarangResult }
-    override suspend fun updateBarang(request: UpdateBarangRequest) = updateBarangCalls.add(request).let { updateBarangResult }
-    override suspend fun hapusBarang(barangId: Int) = hapusBarangIds.add(barangId).let { hapusBarangResult }
-    override suspend fun restockBarang(request: RestockBarangRequest) = restockCalls.add(request).let { restockResult }
-    override suspend fun bulkRestock(request: BulkRestockRequest) = bulkRestockResult
-    override suspend fun getRiwayatRestock() = riwayatRestockResult
-    override suspend fun mutasiStok(request: MutasiStokRequest) = mutasiStokResult
-    override suspend fun autoRefillDisplay(request: AutoRefillRequest) = autoRefillResult
-    override suspend fun writeOffExpired(request: WriteOffExpiredRequest) = writeOffResult
-    override suspend fun submitOpnameMassal(adjustments: List<OpnameAdjustmentRequest>) = opnameResult
+    override suspend fun tambahBarang(request: TambahBarangRequest): ApiResult<String> {
+        tambahBarangCalls.add(request)
+        writeDelayGate?.await()
+        return tambahBarangResult
+    }
+    override suspend fun updateBarang(request: UpdateBarangRequest): ApiResult<String> {
+        updateBarangCalls.add(request)
+        writeDelayGate?.await()
+        return updateBarangResult
+    }
+    override suspend fun hapusBarang(barangId: Int): ApiResult<String> {
+        hapusBarangIds.add(barangId)
+        writeDelayGate?.await()
+        return hapusBarangResult
+    }
+    override suspend fun restockBarang(request: RestockBarangRequest): ApiResult<StokMutationResponse> {
+        restockCalls.add(request)
+        writeDelayGate?.await()
+        return restockResult
+    }
+    override suspend fun bulkRestock(request: BulkRestockRequest): ApiResult<BulkRestockResponse> {
+        bulkRestockCalls.add(request)
+        writeDelayGate?.await()
+        return bulkRestockResult
+    }
+    override suspend fun getRiwayatRestock(): ApiResult<RiwayatRestockResponse> {
+        riwayatRestockCallCount++
+        return riwayatRestockResult
+    }
+    override suspend fun mutasiStok(request: MutasiStokRequest): ApiResult<StokMutationResponse> {
+        mutasiStokCalls.add(request)
+        writeDelayGate?.await()
+        return mutasiStokResult
+    }
+    override suspend fun autoRefillDisplay(request: AutoRefillRequest): ApiResult<AutoRefillResponse> {
+        autoRefillCalls.add(request)
+        writeDelayGate?.await()
+        return autoRefillResult
+    }
+    override suspend fun writeOffExpired(request: WriteOffExpiredRequest): ApiResult<StokMutationResponse> {
+        writeOffCalls.add(request)
+        writeDelayGate?.await()
+        return writeOffResult
+    }
+    override suspend fun submitOpnameMassal(adjustments: List<OpnameAdjustmentRequest>): ApiResult<String> {
+        submitOpnameCalls.add(adjustments)
+        writeDelayGate?.await()
+        return opnameResult
+    }
     override suspend fun getAnggota() = anggotaResult
     override suspend fun tambahUser(request: TambahUserRequest) = tambahUserCalls.add(request).let { tambahUserResult }
     override suspend fun updateUser(request: UpdateUserRequest) = updateUserCalls.add(request).let { updateUserResult }
@@ -149,9 +206,20 @@ class FakeAdminRepository : AdminRepository {
     override suspend fun topupShu(namaAnggotaUsername: String, nominal: Double) =
         topupShuCalls.add(namaAnggotaUsername to nominal).let { topupShuResult }
     override suspend fun getShuDistribusi(tahun: String?, limit: Int?) = shuDistribusiResult
-    override suspend fun getPkmAnalysis(days: Int, leadTimeDays: Int, search: String?) = pkmAnalysisResult
-    override suspend fun updatePkm(barangId: Int, pkm: Int) = updatePkmResult
-    override suspend fun autoCalculatePkm(days: Int, leadTimeDays: Int) = autoPkmResult
+    override suspend fun getPkmAnalysis(days: Int, leadTimeDays: Int, search: String?): ApiResult<PkmAnalysisResponse> {
+        pkmAnalysisCalls.add(Triple(days, leadTimeDays, search))
+        return pkmAnalysisResult
+    }
+    override suspend fun updatePkm(barangId: Int, pkm: Int): ApiResult<String> {
+        updatePkmCalls.add(barangId to pkm)
+        writeDelayGate?.await()
+        return updatePkmResult
+    }
+    override suspend fun autoCalculatePkm(days: Int, leadTimeDays: Int): ApiResult<String> {
+        autoCalculatePkmCalls.add(days to leadTimeDays)
+        writeDelayGate?.await()
+        return autoPkmResult
+    }
     override suspend fun getLaporanTransaksi(request: LaporanTransaksiRequest) =
         laporanCalls.add(request).let { laporanTransaksiResult }
     override suspend fun getPengeluaran(tanggalAwal: String?, tanggalAkhir: String?, search: String?) = pengeluaranResult
@@ -167,8 +235,24 @@ class FakeAdminRepository : AdminRepository {
     override suspend fun assignJabatan(request: AssignJabatanRequest) = assignJabatanCalls.add(request).let { assignJabatanResult }
     override suspend fun revokeJabatan(request: RevokeJabatanRequest) = revokeJabatanResult
     override suspend fun listApiKeys() = apiKeyListResult
-    override suspend fun createApiKey(request: CreateApiKeyRequest) = createApiKeyResult
-    override suspend fun toggleApiKey(id: Int) = toggleApiKeyResult
-    override suspend fun deleteApiKey(id: Int) = deleteApiKeyResult
-    override suspend fun testExternalGateway(endpointPath: String, apiKey: String) = testGatewayResult
+    override suspend fun createApiKey(request: CreateApiKeyRequest): ApiResult<CreateApiKeyResponse> {
+        createApiKeyCalls.add(request)
+        writeDelayGate?.await()
+        return createApiKeyResult
+    }
+    override suspend fun toggleApiKey(id: Int): ApiResult<ToggleApiKeyResponse> {
+        toggleApiKeyIds.add(id)
+        writeDelayGate?.await()
+        return toggleApiKeyResult
+    }
+    override suspend fun deleteApiKey(id: Int): ApiResult<String> {
+        deleteApiKeyIds.add(id)
+        writeDelayGate?.await()
+        return deleteApiKeyResult
+    }
+    override suspend fun testExternalGateway(endpointPath: String, apiKey: String): ApiResult<String> {
+        testGatewayCalls.add(endpointPath to apiKey)
+        testGatewayGate?.await()
+        return testGatewayResult
+    }
 }

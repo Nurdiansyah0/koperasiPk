@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AddShoppingCart
 import androidx.compose.material.icons.rounded.Bolt
@@ -33,7 +34,6 @@ import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Scale
 import androidx.compose.material.icons.rounded.ShoppingBag
-import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -200,7 +200,7 @@ fun AdminDashboardScreen(
                                                 color = Color.White.copy(alpha = 0.16f),
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Rounded.TrendingUp,
+                                                    imageVector = Icons.AutoMirrored.Rounded.TrendingUp,
                                                     contentDescription = null,
                                                     tint = Color.White,
                                                     modifier = Modifier.padding(10.dp),

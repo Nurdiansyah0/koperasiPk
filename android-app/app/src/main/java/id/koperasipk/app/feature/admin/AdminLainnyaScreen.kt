@@ -16,7 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CompareArrows
+import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
@@ -136,7 +136,7 @@ fun AdminLainnyaScreen(
                 id = "selisih",
                 title = "Laporan Selisih Kasir",
                 subtitle = "Rekap potongan gaji & detail selisih shift",
-                icon = Icons.Rounded.CompareArrows,
+                icon = Icons.AutoMirrored.Rounded.CompareArrows,
                 onClick = onNavigateSelisih,
             ),
         )

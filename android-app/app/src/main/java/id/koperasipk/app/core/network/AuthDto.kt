@@ -49,6 +49,13 @@ data class BasicResponse(
 )
 
 @Serializable
+data class UpdateContactRequest(
+    val email: String,
+    @SerialName("no_whatsapp") val noWhatsapp: String,
+    @SerialName("foto_profil") val fotoProfil: String? = null,
+)
+
+@Serializable
 data class UserDto(
     @SerialName("user_id") val userId: Int = 0,
     val id: Int = 0,
@@ -56,6 +63,9 @@ data class UserDto(
     val role: String = "",
     @SerialName("anggota_id") val anggotaId: Int? = null,
     @SerialName("nama_lengkap") val namaLengkap: String? = null,
+    val email: String? = null,
+    @SerialName("no_whatsapp") val noWhatsapp: String? = null,
+    @SerialName("foto_profil") val fotoProfil: String? = null,
     @Serializable(with = FlexibleDoubleSerializer::class)
     val saldo: Double = 0.0,
     @Serializable(with = FlexibleDoubleSerializer::class)

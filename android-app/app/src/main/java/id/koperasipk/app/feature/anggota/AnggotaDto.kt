@@ -36,6 +36,8 @@ data class ProfilAnggotaDto(
     @Serializable(with = FlexibleDoubleSerializer::class)
     val shu: Double = 0.0,
     @Serializable(with = FlexibleDoubleSerializer::class)
+    @SerialName("shu_bulan_ini") val shuBulanIni: Double = 0.0,
+    @Serializable(with = FlexibleDoubleSerializer::class)
     @SerialName("simpanan_pokok") val simpananPokok: Double = 0.0,
     @Serializable(with = FlexibleDoubleSerializer::class)
     @SerialName("allowance_hutang") val allowanceHutang: Double = 0.0,
@@ -453,4 +455,103 @@ data class TarikTunaiItemDto(
     val keterangan: String? = null,
     @SerialName("kasir_name") val kasirName: String? = null,
     @SerialName("created_at") val createdAt: String? = null,
+)
+
+// ─── Histori Penambahan SHU ───────────────────────────────────────────────────
+
+@Serializable
+data class HistoriShuResponse(
+    val success: Boolean = false,
+    val message: String = "",
+    val error: String? = null,
+    val data: HistoriShuDataDto? = null,
+)
+
+@Immutable
+@Serializable
+data class HistoriShuMonthlyDto(
+    val bulan: String = "",
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val nominal: Double = 0.0,
+)
+
+@Immutable
+@Serializable
+data class HistoriShuDataDto(
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    @SerialName("total_shu") val totalShu: Double = 0.0,
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    @SerialName("shu_bulan_ini") val shuBulanIni: Double = 0.0,
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    @SerialName("total_belanja_bulan_ini") val totalBelanjaBulanIni: Double = 0.0,
+    @SerialName("bulan_berjalan") val bulanBerjalan: String = "",
+    @SerialName("monthly_stats") val monthlyStats: List<HistoriShuMonthlyDto> = emptyList(),
+    val items: List<HistoriShuItemDto> = emptyList(),
+)
+
+@Immutable
+@Serializable
+data class HistoriShuItemDto(
+    @Serializable(with = FlexibleIntSerializer::class)
+    @SerialName("shu_id") val shuId: Int = 0,
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val nominal: Double = 0.0,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val tahun: Int = 0,
+    val keterangan: String = "",
+    @SerialName("created_at") val createdAt: String? = null,
+)
+
+// ─── Kesehatan Perilaku Keuangan Anggota ──────────────────────────────────────
+
+@Serializable
+data class KesehatanKeuanganResponse(
+    val success: Boolean = false,
+    val message: String = "",
+    val error: String? = null,
+    val data: KesehatanKeuanganDto? = null,
+)
+
+@Immutable
+@Serializable
+data class PaymentMethodBreakdownDto(
+    val metode: String = "",
+    val label: String = "",
+    @Serializable(with = FlexibleIntSerializer::class)
+    @SerialName("jumlah_transaksi") val jumlahTransaksi: Int = 0,
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    @SerialName("total_nominal") val totalNominal: Double = 0.0,
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val persentase: Double = 0.0,
+)
+
+@Immutable
+@Serializable
+data class MonthlyBelanjaStatDto(
+    val bulan: String = "",
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    @SerialName("total_belanja") val totalBelanja: Double = 0.0,
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    @SerialName("total_bayar_hutang") val totalBayarHutang: Double = 0.0,
+)
+
+@Immutable
+@Serializable
+data class KesehatanKeuanganDto(
+    @Serializable(with = FlexibleIntSerializer::class)
+    val skor: Int = 0,
+    val predikat: String = "",
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    @SerialName("rasio_non_hutang_persen") val rasioNonHutangPersen: Double = 0.0,
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    @SerialName("rata_interval_bayar_hari") val rataIntervalBayarHari: Double = 0.0,
+    @Serializable(with = FlexibleIntSerializer::class)
+    @SerialName("total_transaksi_pending") val totalTransaksiPending: Int = 0,
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    @SerialName("nominal_transaksi_pending") val nominalTransaksiPending: Double = 0.0,
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    @SerialName("utilisasi_limit_persen") val utilisasiLimitPersen: Double = 0.0,
+    val rekomendasi: String = "",
+    @SerialName("metode_breakdown") val metodeBreakdown: List<PaymentMethodBreakdownDto> = emptyList(),
+    @SerialName("monthly_stats") val monthlyStats: List<MonthlyBelanjaStatDto> = emptyList(),
 )

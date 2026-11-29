@@ -6,6 +6,7 @@ use App\Actions\Members\CalculateShuWithdrawalEligibilityAction;
 use App\Models\Anggota;
 use App\Models\Barang;
 use App\Models\PembayaranHutang;
+use App\Models\ShuDistribusi;
 use App\Models\TarikTunai;
 use App\Models\Transaksi;
 use App\Models\TransaksiDetail;
@@ -42,6 +43,11 @@ class AnggotaController extends Controller
         $user = $request->user();
         $anggota = $user->anggota;
 
+        $now = Carbon::now();
+        $shuBulanIni = (float) ShuDistribusi::where('anggota_id', $anggotaId)
+            ->whereBetween('created_at', [$now->copy()->startOfMonth(), $now->copy()->endOfMonth()])
+            ->sum('shu_60_percent');
+
         return response()->json([
             'success' => true,
             'user' => [
@@ -51,6 +57,7 @@ class AnggotaController extends Controller
                 'saldo' => (float) $anggota->saldo,
                 'hutang' => (float) $anggota->hutang,
                 'shu' => (float) $anggota->shu,
+                'shu_bulan_ini' => $shuBulanIni,
                 'simpanan_pokok' => (float) $anggota->simpanan_pokok,
                 'allowance_hutang' => (float) $anggota->allowance_hutang,
                 'limit_hutang' => (float) $anggota->limit_hutang,
@@ -128,7 +135,7 @@ class AnggotaController extends Controller
         // Paket 1: Ngopi Manis Genap (Rp 4.000)
         $paketList[] = $makePackage(
             'ngopi_manis',
-            'Paket Ngopi Manis Pas',
+            'Kopi + Gula',
             'Kopi seduh hitam + gula sachet takaran pas tanpa pecahan 500.',
             'Genap Pas Rp 4.000',
             '☕',
@@ -141,7 +148,7 @@ class AnggotaController extends Controller
         // Paket 2: Kopi Susu Mantap (Rp 6.000)
         $paketList[] = $makePackage(
             'kopi_susu',
-            'Paket Kopi Susu Mantap',
+            'Kopi Susu',
             'Racikan kopi hitam + gula sachet + susu kental manis legit komplit.',
             'Paling Laris Rp 6.000',
             '🥛',
@@ -155,7 +162,7 @@ class AnggotaController extends Controller
         // Paket 3: Sarapan Indomie + Telur (Rp 7.000)
         $paketList[] = $makePackage(
             'sarapan_indomie',
-            'Paket Sarapan Indomie Telur',
+            'Indomie + Telur',
             'Indomie goreng gurih lezat dipadukan telur ayam segar bergizi.',
             'Favorit Karyawan Rp 7.000',
             '🍳',
@@ -168,7 +175,7 @@ class AnggotaController extends Controller
         // Paket 4: Sarapan Komplit + Teh (Rp 12.000)
         $paketList[] = $makePackage(
             'sarapan_komplit',
-            'Paket Sarapan Komplit + Teh',
+            'Indomie + Telur + Teh',
             'Indomie goreng + telur ayam segar + teh botol sosro dingin segar.',
             'Kenyang Mantap Rp 12.000',
             '🥤',
@@ -182,7 +189,7 @@ class AnggotaController extends Controller
         // Paket 5: Lembur Cup Mie + Telur (Rp 9.000)
         $paketList[] = $makePackage(
             'lembur_cup',
-            'Paket Lembur Cup Soto Telur',
+            'Cup Soto + Telur',
             'Cup mie sedap kuah soto hangat praktis + telur ayam siap seduh.',
             'Hangat Praktis Rp 9.000',
             '🍜',
@@ -195,7 +202,7 @@ class AnggotaController extends Controller
         // Paket 6: Lembur Komplit + Teh Botol (Rp 14.000)
         $paketList[] = $makePackage(
             'lembur_komplit',
-            'Paket Lembur Shift Malam Komplit',
+            'Cup Soto + Telur + Teh',
             'Cup mie soto hangat + telur ayam + teh botol segar amunisi kerja.',
             'Shift Malam Rp 14.000',
             '🌙',
@@ -209,7 +216,7 @@ class AnggotaController extends Controller
         // Paket 7: Snack Sore Santai (Rp 5.000)
         $paketList[] = $makePackage(
             'snack_sore',
-            'Paket Snack Cokelat Sore',
+            'Beng-Beng + Goodtime',
             'Kombinasi Beng-Beng wafer cokelat renyah dan biskuit Goodtime manis.',
             'Cemilan Pas Rp 5.000',
             '🍪',
@@ -879,5 +886,71 @@ class AnggotaController extends Controller
             });
 
         return response()->json(['success' => true, 'data' => $data]);
+    }
+
+    public function getHistoriShu(Request $request)
+    {
+        $anggotaId = $this->getAnggotaId($request);
+        $anggota = $request->user()->anggota;
+        $now = Carbon::now();
+
+        $bulanMap = [
+            1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
+        ];
+        $bulanBerjalan = $bulanMap[(int) $now->month] ?? $now->format('F');
+
+        $shuBulanIni = (float) ShuDistribusi::where('anggota_id', $anggotaId)
+            ->whereBetween('created_at', [$now->copy()->startOfMonth(), $now->copy()->endOfMonth()])
+            ->sum('shu_60_percent');
+
+        $items = ShuDistribusi::where('anggota_id', $anggotaId)
+            ->orderByDesc('created_at')
+            ->limit(100)
+            ->get()
+            ->map(function ($row) {
+                return [
+                    'shu_id' => (int) $row->shu_id,
+                    'nominal' => (float) $row->shu_60_percent,
+                    'tahun' => (int) $row->tahun,
+                    'keterangan' => 'Bagi Hasil Belanja',
+                    'created_at' => $row->created_at ? $row->created_at->toIso8601String() : null,
+                ];
+            });
+
+        $shortBulan = [
+            1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr',
+            5 => 'Mei', 6 => 'Jun', 7 => 'Jul', 8 => 'Agu',
+            9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des',
+        ];
+        $monthlyStats = [];
+        for ($i = 5; $i >= 0; $i--) {
+            $target = $now->copy()->subMonthsNoOverflow($i);
+            $mTotal = (float) ShuDistribusi::where('anggota_id', $anggotaId)
+                ->whereBetween('created_at', [$target->copy()->startOfMonth(), $target->copy()->endOfMonth()])
+                ->sum('shu_60_percent');
+            $monthlyStats[] = [
+                'bulan' => $shortBulan[(int) $target->month] ?? $target->format('M'),
+                'nominal' => $mTotal,
+            ];
+        }
+
+        $totalBelanjaBulanIni = (float) Transaksi::where('anggota_id', $anggotaId)
+            ->where('status', 'selesai')
+            ->whereBetween('created_at', [$now->copy()->startOfMonth(), $now->copy()->endOfMonth()])
+            ->sum('total_harga');
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'total_shu' => (float) $anggota->shu,
+                'shu_bulan_ini' => $shuBulanIni,
+                'total_belanja_bulan_ini' => $totalBelanjaBulanIni,
+                'bulan_berjalan' => $bulanBerjalan,
+                'monthly_stats' => $monthlyStats,
+                'items' => $items,
+            ],
+        ]);
     }
 }

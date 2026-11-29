@@ -30,6 +30,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -45,16 +46,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.koperasipk.app.core.common.CurrencyFormatter
 import id.koperasipk.app.core.common.DateFormatter
 import id.koperasipk.app.core.designsystem.BadgeVariant
+import id.koperasipk.app.core.designsystem.BrandEmerald
 import id.koperasipk.app.core.designsystem.BrandEmeraldDark
 import id.koperasipk.app.core.designsystem.BrandNavy
+import id.koperasipk.app.core.designsystem.BrandSlate
 import id.koperasipk.app.core.designsystem.EmptyState
 import id.koperasipk.app.core.designsystem.ErrorState
 import id.koperasipk.app.core.designsystem.KoperasiPullToRefreshBox
@@ -75,6 +84,7 @@ fun BayarHutangScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val focusManager = LocalFocusManager.current
 
     LaunchedEffect(viewModel) {
         viewModel.effects.collect { effect ->
@@ -137,39 +147,93 @@ fun BayarHutangScreen(
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         item(key = "debt_summary") {
-                            Card(
+                            val hasDebt = totalHutang > 0.0
+                            val accentGlow = if (hasDebt) Color(0xFFF87171) else BrandEmerald
+                            val badgeText = if (hasDebt) "Hutang Aktif" else "Bebas Hutang"
+                            val badgeTextColor = if (hasDebt) Color(0xFFFCA5A5) else Color(0xFF6EE7B7)
+                            Surface(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(20.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.error),
+                                shape = RoundedCornerShape(24.dp),
+                                color = BrandNavy,
+                                shadowElevation = 4.dp,
                             ) {
-                                Column(
+                                Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .background(
+                                            Brush.linearGradient(
+                                                colors = listOf(BrandNavy, BrandSlate),
+                                            ),
+                                        )
+                                        .drawBehind {
+                                            drawCircle(
+                                                brush = Brush.radialGradient(
+                                                    colors = listOf(
+                                                        accentGlow.copy(alpha = 0.22f),
+                                                        Color.Transparent,
+                                                    ),
+                                                    center = Offset(size.width * 0.88f, size.height * 0.16f),
+                                                    radius = size.maxDimension * 0.55f,
+                                                ),
+                                                center = Offset(size.width * 0.88f, size.height * 0.16f),
+                                                radius = size.maxDimension * 0.55f,
+                                            )
+                                        }
                                         .padding(20.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Text(
-                                        text = "TOTAL HUTANG BELANJA SAAT INI",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onError.copy(alpha = 0.85f),
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    Text(
-                                        text = CurrencyFormatter.format(totalHutang),
-                                        style = MaterialTheme.typography.headlineMedium,
-                                        fontWeight = FontWeight.Black,
-                                        color = MaterialTheme.colorScheme.onError,
-                                    )
-                                    Text(
-                                        text = if (totalHutang <= 0.0) {
-                                            "Tidak ada kewajiban hutang aktif"
-                                        } else {
-                                            "Plafon kredit terpakai untuk belanja"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onError.copy(alpha = 0.9f),
-                                    )
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = "TOTAL HUTANG BELANJA SAAT INI",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = Color(0xFFCBD5E1),
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = accentGlow.copy(alpha = 0.18f),
+                                                border = BorderStroke(1.dp, accentGlow.copy(alpha = 0.35f)),
+                                            ) {
+                                                Text(
+                                                    text = badgeText,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = badgeTextColor,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = CurrencyFormatter.format(totalHutang),
+                                            style = MaterialTheme.typography.displaySmall.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = if (!hasDebt) {
+                                                "Tidak ada kewajiban hutang aktif"
+                                            } else {
+                                                "Plafon kredit terpakai untuk belanja"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color(0xFF94A3B8),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -242,6 +306,11 @@ fun BayarHutangScreen(
                                     }
 
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        val progressColor = when {
+                                            usageFraction >= 0.90f -> Color(0xFFF87171)
+                                            usageFraction >= 0.80f -> Color(0xFFFBBF24)
+                                            else -> Color(0xFF6EE7B7)
+                                        }
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -255,11 +324,14 @@ fun BayarHutangScreen(
                                                 text = "$usagePercent%",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color(0xFF93C5FD),
+                                                color = progressColor,
                                             )
                                         }
                                         LinearProgressIndicator(
                                             progress = { usageFraction },
+                                            color = progressColor,
+                                            trackColor = Color.White.copy(alpha = 0.16f),
+                                            drawStopIndicator = {},
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .height(8.dp)
@@ -328,18 +400,18 @@ fun BayarHutangScreen(
                                             verticalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
                                             presets.forEach { preset ->
-                                                FilterChip(
+                                                PresetPillChip(
+                                                    label = CurrencyFormatter.format(preset),
                                                     selected = state.nominalInput == preset.toString(),
                                                     onClick = { viewModel.onEvent(BayarHutangEvent.PresetSelected(preset)) },
-                                                    label = { Text(CurrencyFormatter.format(preset)) },
                                                 )
                                             }
                                             val fullDebt = totalHutang.roundToLong()
                                             if (fullDebt > 0L) {
-                                                FilterChip(
+                                                PresetPillChip(
+                                                    label = "Bayar Lunas",
                                                     selected = state.nominalInput == fullDebt.toString(),
                                                     onClick = { viewModel.onEvent(BayarHutangEvent.PresetSelected(fullDebt)) },
-                                                    label = { Text("Bayar Lunas") },
                                                 )
                                             }
                                         }
@@ -350,6 +422,13 @@ fun BayarHutangScreen(
                                             label = "Nominal Pembayaran",
                                             supportingText = "Serahkan uang ke kasir setelah mengajukan pembayaran",
                                             enabled = !state.isSubmitting,
+                                            imeAction = ImeAction.Done,
+                                            onImeAction = {
+                                                focusManager.clearFocus()
+                                                if (!state.isSubmitting && state.nominalInput.isNotBlank()) {
+                                                    viewModel.onEvent(BayarHutangEvent.SubmitPayment)
+                                                }
+                                            },
                                         )
 
                                         if (state.submitError != null) {
@@ -392,7 +471,10 @@ fun BayarHutangScreen(
                                         }
 
                                         Button(
-                                            onClick = { viewModel.onEvent(BayarHutangEvent.SubmitPayment) },
+                                            onClick = {
+                                                focusManager.clearFocus()
+                                                viewModel.onEvent(BayarHutangEvent.SubmitPayment)
+                                            },
                                             enabled = !state.isSubmitting && state.nominalInput.isNotBlank(),
                                             shape = RoundedCornerShape(14.dp),
                                             modifier = Modifier
@@ -423,16 +505,11 @@ fun BayarHutangScreen(
 
                         if (state.history.isEmpty()) {
                             item(key = "history_empty") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(160.dp),
-                                ) {
-                                    EmptyState(
-                                        title = "Belum ada riwayat pembayaran hutang",
-                                        icon = Icons.Rounded.CreditCard,
-                                    )
-                                }
+                                EmptyState(
+                                    title = "Belum ada riwayat pembayaran hutang",
+                                    icon = Icons.Rounded.CreditCard,
+                                    compact = true,
+                                )
                             }
                         } else {
                             items(
@@ -485,6 +562,40 @@ fun BayarHutangScreen(
 }
 
 @Composable
+private fun PresetPillChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        shape = RoundedCornerShape(999.dp),
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+            containerColor = MaterialTheme.colorScheme.surface,
+            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+            selectedBorderColor = MaterialTheme.colorScheme.primary,
+        ),
+    )
+}
+
+@Composable
 private fun CollateralMetricBox(
     label: String,
     value: String,
@@ -504,8 +615,10 @@ private fun CollateralMetricBox(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = valueColor,
-                fontWeight = FontWeight.Bold,
+                color = Color(0xFFCBD5E1),
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
@@ -513,6 +626,8 @@ private fun CollateralMetricBox(
                 style = MaterialTheme.typography.bodySmall,
                 color = valueColor,
                 fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

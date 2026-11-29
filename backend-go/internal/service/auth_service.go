@@ -1,7 +1,9 @@
 package service
 
 import (
+	"database/sql"
 	"errors"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -11,6 +13,11 @@ import (
 	"github.com/koperasipk/backend-go/internal/model"
 	"github.com/koperasipk/backend-go/internal/repository"
 	"golang.org/x/crypto/bcrypt"
+)
+
+var (
+	ErrUserNotFound      = errors.New("User tidak ditemukan")
+	ErrInvalidCurrentPwd = errors.New("Password saat ini salah")
 )
 
 type AuthService struct {
@@ -56,7 +63,10 @@ func (s *AuthService) Login(username, password string) (*string, *model.UserDTO,
 func (s *AuthService) Me(userID int) (*model.UserDTO, error) {
 	user, anggota, activeRoles, err := s.userRepo.FindByID(userID)
 	if err != nil {
-		return nil, errors.New("User tidak ditemukan")
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrUserNotFound
+		}
+		return nil, err
 	}
 	return s.buildUserDTO(user, anggota, activeRoles), nil
 }
@@ -65,11 +75,14 @@ func (s *AuthService) Me(userID int) (*model.UserDTO, error) {
 func (s *AuthService) ChangePassword(userID int, currentPassword, newPassword string) error {
 	user, _, _, err := s.userRepo.FindByID(userID)
 	if err != nil {
-		return errors.New("User tidak ditemukan")
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrUserNotFound
+		}
+		return err
 	}
 
 	if err := s.checkPassword(user.PasswordHash, currentPassword); err != nil {
-		return errors.New("Password saat ini tidak sesuai")
+		return ErrInvalidCurrentPwd
 	}
 
 	newHash, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
@@ -124,9 +137,9 @@ func (s *AuthService) ResetPassword(username, digitHutang, digitShu, passwordBar
 // --- internal helpers ---
 
 func (s *AuthService) checkPassword(hash, password string) error {
-	// PHP bcrypt generates $2y$; convert to $2a$ for Go bcrypt compatibility
+	// PHP bcrypt generates $2y$ (or $2b$); convert to $2a$ for Go bcrypt compatibility
 	h := hash
-	if strings.HasPrefix(h, "$2y$") {
+	if strings.HasPrefix(h, "$2y$") || strings.HasPrefix(h, "$2b$") {
 		h = "$2a$" + h[4:]
 	}
 	return bcrypt.CompareHashAndPassword([]byte(h), []byte(password))
@@ -150,17 +163,20 @@ func (s *AuthService) buildUserDTO(user *model.User, anggota *model.Anggota, raw
 	// Susun roles unik: role dari jabatan_anggota + user.Role + selalu sertakan 'anggota'
 	roleMap := make(map[string]bool)
 	for _, r := range rawActiveRoles {
-		roleMap[strings.ToLower(r)] = true
+		if clean := strings.ToLower(strings.TrimSpace(r)); clean != "" {
+			roleMap[clean] = true
+		}
 	}
-	if user.Role != "" {
-		roleMap[strings.ToLower(user.Role)] = true
+	if clean := strings.ToLower(strings.TrimSpace(user.Role)); clean != "" {
+		roleMap[clean] = true
 	}
 	roleMap["anggota"] = true
 
-	var finalRoles []string
+	finalRoles := make([]string, 0, len(roleMap))
 	for r := range roleMap {
 		finalRoles = append(finalRoles, r)
 	}
+	sort.Strings(finalRoles)
 
 	isAdmin := roleMap["admin"]
 	isKasir := roleMap["kasir"]
@@ -181,6 +197,9 @@ func (s *AuthService) buildUserDTO(user *model.User, anggota *model.Anggota, raw
 	if anggota != nil {
 		dto.AnggotaID = &anggota.AnggotaID
 		dto.NamaLengkap = anggota.NamaLengkap
+		dto.Email = anggota.Email
+		dto.NoWhatsapp = anggota.NoWhatsapp
+		dto.FotoProfil = anggota.FotoProfil
 		dto.Saldo = anggota.Saldo
 		dto.Hutang = anggota.Hutang
 		dto.Shu = anggota.Shu
@@ -188,6 +207,40 @@ func (s *AuthService) buildUserDTO(user *model.User, anggota *model.Anggota, raw
 	}
 
 	return dto
+}
+
+func (s *AuthService) UpdateContactAndPhoto(userID int, email, noWhatsapp string, fotoProfil *string) (*model.UserDTO, error) {
+	_, anggota, _, err := s.userRepo.FindByID(userID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrUserNotFound
+		}
+		return nil, err
+	}
+	if anggota == nil {
+		return nil, errors.New("Profil anggota tidak ditemukan")
+	}
+
+	cleanEmail := strings.TrimSpace(email)
+	var emailPtr *string
+	if cleanEmail != "" {
+		if !strings.Contains(cleanEmail, "@") || !strings.Contains(cleanEmail, ".") {
+			return nil, errors.New("Format email tidak valid")
+		}
+		emailPtr = &cleanEmail
+	}
+
+	cleanWa := strings.TrimSpace(noWhatsapp)
+	var waPtr *string
+	if cleanWa != "" {
+		waPtr = &cleanWa
+	}
+
+	if err := s.userRepo.UpdateAnggotaContactAndPhoto(userID, emailPtr, waPtr, fotoProfil); err != nil {
+		return nil, err
+	}
+
+	return s.Me(userID)
 }
 
 func computeExpectedHutang(hutang float64) string {

@@ -11,6 +11,11 @@ data class AkunSayaUiState(
     val user: UserDto? = null,
     val displayName: String = "",
     val username: String = "",
+    val email: String = "",
+    val noWhatsapp: String = "",
+    val fotoProfil: String? = null,
+    val isSavingContact: Boolean = false,
+    val contactError: String? = null,
     val role: String = "",
     val activeRoles: List<String> = emptyList(),
     val currentPassword: String = "",
@@ -27,6 +32,10 @@ sealed interface AkunSayaEvent {
     data class NewPasswordChanged(val value: String) : AkunSayaEvent
     data class ConfirmPasswordChanged(val value: String) : AkunSayaEvent
     data object SubmitChangePassword : AkunSayaEvent
+    data class EmailChanged(val value: String) : AkunSayaEvent
+    data class NoWhatsappChanged(val value: String) : AkunSayaEvent
+    data class UploadFotoProfil(val base64Image: String) : AkunSayaEvent
+    data object SubmitUpdateContact : AkunSayaEvent
     data object OpenLogoutDialog : AkunSayaEvent
     data object DismissLogoutDialog : AkunSayaEvent
 }

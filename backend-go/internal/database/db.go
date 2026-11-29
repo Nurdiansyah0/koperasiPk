@@ -18,6 +18,10 @@ func Connect(cfg *config.Config) *sqlx.DB {
 	if cfg.DBDriver == "sqlite" {
 		log.Printf("Connecting to SQLite database: %s", cfg.DBPath)
 		db, err = sqlx.Connect("sqlite", cfg.DBPath)
+		if err == nil {
+			_, _ = db.Exec("PRAGMA busy_timeout = 5000;")
+			_, _ = db.Exec("PRAGMA foreign_keys = ON;")
+		}
 	} else {
 		dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?parseTime=true&loc=Local&charset=utf8mb4",
 			cfg.DBUser, cfg.DBPass, cfg.DBHost, cfg.DBPort, cfg.DBName,

@@ -12,10 +12,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Receipt
 import androidx.compose.material.icons.rounded.ShoppingBag
-import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -123,7 +123,7 @@ fun AdminTarikTunaiScreen(
                                 StatCard(
                                     title = "Rasio Sales / Tarik",
                                     value = "${state.summary.rasioSalesToTarik}%",
-                                    icon = Icons.Rounded.TrendingUp,
+                                    icon = Icons.AutoMirrored.Rounded.TrendingUp,
                                     accentColor = Color(0xFF1D4ED8),
                                     modifier = Modifier.weight(1f),
                                 )

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Pre-Android 12 (API 24-30) Auto Backup rules.
+    Excludes authentication session DataStore (koperasi_session), SharedPreferences,
+    and local Room cache databases (koperasi_pk_cache.db) from full backup.
+-->
+<full-backup-content>
+    <exclude domain="file" path="datastore" />
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="database" path="." />
+</full-backup-content>

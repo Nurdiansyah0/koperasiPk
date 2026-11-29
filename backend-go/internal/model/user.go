@@ -14,6 +14,8 @@ type Anggota struct {
 	UserID                 *int     `db:"user_id"`
 	NamaLengkap            *string  `db:"nama_lengkap"`
 	Email                  *string  `db:"email"`
+	NoWhatsapp             *string  `db:"no_whatsapp"`
+	FotoProfil             *string  `db:"foto_profil"`
 	Saldo                  float64  `db:"saldo"`
 	SimpananPokok          float64  `db:"simpanan_pokok"`
 	SimpananWajib          float64  `db:"simpanan_wajib"`
@@ -37,6 +39,9 @@ type UserDTO struct {
 	Role                   string   `json:"role"`
 	AnggotaID              *int     `json:"anggota_id,omitempty"`
 	NamaLengkap            *string  `json:"nama_lengkap,omitempty"`
+	Email                  *string  `json:"email,omitempty"`
+	NoWhatsapp             *string  `json:"no_whatsapp,omitempty"`
+	FotoProfil             *string  `json:"foto_profil,omitempty"`
 	Saldo                  float64  `json:"saldo"`
 	Hutang                 float64  `json:"hutang"`
 	Shu                    float64  `json:"shu"`

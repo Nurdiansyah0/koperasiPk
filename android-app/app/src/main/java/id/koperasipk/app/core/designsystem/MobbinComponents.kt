@@ -8,7 +8,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,8 +31,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -65,10 +65,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -113,11 +115,11 @@ fun BalanceHeroCard(
     userName: String,
     balanceLabel: String,
     balanceValue: String,
+    modifier: Modifier = Modifier,
     secondaryMetrics: List<Pair<String, String>> = emptyList(),
     isBalanceHidden: Boolean = false,
     onToggleVisibility: (() -> Unit)? = null,
     badgeText: String? = null,
-    modifier: Modifier = Modifier,
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -149,93 +151,112 @@ fun BalanceHeroCard(
                 }
                 .padding(20.dp),
         ) {
+            val hasHeader = greeting.isNotBlank() || userName.isNotBlank()
+            val hasBalanceLabel = balanceLabel.isNotBlank()
+            val visibleBadge = badgeText?.takeIf { it.isNotBlank() }
+
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 // Header: greeting + userName + optional badge
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = greeting,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF94A3B8),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = userName,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (!badgeText.isNullOrBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = BrandEmerald.copy(alpha = 0.18f),
-                            border = BorderStroke(1.dp, BrandEmerald.copy(alpha = 0.35f)),
-                        ) {
-                            Text(
-                                text = badgeText,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFF6EE7B7),
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            )
+                if (hasHeader) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            if (greeting.isNotBlank()) {
+                                Text(
+                                    text = greeting,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF94A3B8),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (userName.isNotBlank()) {
+                                Text(
+                                    text = userName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (visibleBadge != null) {
+                            HeroBadge(text = visibleBadge)
                         }
                     }
                 }
 
                 // Balance display + privacy toggle
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = balanceLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFFCBD5E1),
-                        )
-                        if (onToggleVisibility != null) {
-                            IconButton(
-                                onClick = onToggleVisibility,
-                                modifier = Modifier.size(28.dp),
+                    if (hasHeader) {
+                        if (hasBalanceLabel || onToggleVisibility != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Icon(
-                                    imageVector = if (isBalanceHidden) {
-                                        Icons.Rounded.VisibilityOff
-                                    } else {
-                                        Icons.Rounded.Visibility
-                                    },
-                                    contentDescription = if (isBalanceHidden) {
-                                        "Tampilkan saldo"
-                                    } else {
-                                        "Sembunyikan saldo"
-                                    },
-                                    tint = Color(0xFF94A3B8),
-                                    modifier = Modifier.size(16.dp),
+                                if (hasBalanceLabel) {
+                                    Text(
+                                        text = balanceLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color(0xFFCBD5E1),
+                                    )
+                                }
+                                if (onToggleVisibility != null) {
+                                    BalanceVisibilityButton(
+                                        isBalanceHidden = isBalanceHidden,
+                                        onToggleVisibility = onToggleVisibility,
+                                    )
+                                }
+                            }
+                        }
+                        BalanceValueText(
+                            isBalanceHidden = isBalanceHidden,
+                            balanceValue = balanceValue,
+                        )
+                    } else {
+                        if (hasBalanceLabel) {
+                            Text(
+                                text = balanceLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFFCBD5E1),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                BalanceValueText(
+                                    isBalanceHidden = isBalanceHidden,
+                                    balanceValue = balanceValue,
+                                    modifier = Modifier.weight(1f, fill = false),
                                 )
+                                if (onToggleVisibility != null) {
+                                    BalanceVisibilityButton(
+                                        isBalanceHidden = isBalanceHidden,
+                                        onToggleVisibility = onToggleVisibility,
+                                    )
+                                }
+                            }
+                            if (visibleBadge != null) {
+                                Box(contentAlignment = Alignment.CenterEnd) {
+                                    HeroBadge(text = visibleBadge)
+                                }
                             }
                         }
                     }
-                    Text(
-                        text = if (isBalanceHidden) "Rp •••••••" else balanceValue,
-                        style = MaterialTheme.typography.displaySmall.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFeatureSettings = "tnum",
-                        ),
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
 
                 // Bottom secondary metrics strip
@@ -283,6 +304,68 @@ fun BalanceHeroCard(
     }
 }
 
+@Composable
+private fun HeroBadge(text: String) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = BrandEmerald.copy(alpha = 0.18f),
+        border = BorderStroke(1.dp, BrandEmerald.copy(alpha = 0.35f)),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = Color(0xFF6EE7B7),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun BalanceVisibilityButton(
+    isBalanceHidden: Boolean,
+    onToggleVisibility: () -> Unit,
+) {
+    IconButton(
+        onClick = onToggleVisibility,
+        modifier = Modifier.size(28.dp),
+    ) {
+        Icon(
+            imageVector = if (isBalanceHidden) {
+                Icons.Rounded.VisibilityOff
+            } else {
+                Icons.Rounded.Visibility
+            },
+            contentDescription = if (isBalanceHidden) {
+                "Tampilkan saldo"
+            } else {
+                "Sembunyikan saldo"
+            },
+            tint = Color(0xFF94A3B8),
+            modifier = Modifier.size(16.dp),
+        )
+    }
+}
+
+@Composable
+private fun BalanceValueText(
+    isBalanceHidden: Boolean,
+    balanceValue: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = if (isBalanceHidden) "Rp •••••••" else balanceValue,
+        style = MaterialTheme.typography.displaySmall.copy(
+            fontWeight = FontWeight.ExtraBold,
+            fontFeatureSettings = "tnum",
+        ),
+        color = Color.White,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}
+
 @Immutable
 data class QuickActionItem(
     val label: String,
@@ -300,10 +383,11 @@ fun QuickActionRow(
     if (actions.isEmpty()) return
     val haptic = LocalHapticFeedback.current
 
-    if (actions.size <= 4) {
+    if (actions.size <= 5) {
+        val isCompactRow = actions.size == 5
         Row(
             modifier = modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (isCompactRow) 4.dp else 8.dp),
         ) {
             actions.forEach { item ->
                 QuickActionButton(
@@ -312,26 +396,37 @@ fun QuickActionRow(
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         item.onClick()
                     },
+                    circleSize = if (isCompactRow) 48.dp else 52.dp,
                     modifier = Modifier.weight(1f),
                 )
             }
         }
     } else {
-        Row(
-            modifier = modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        val columns = 4
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            actions.forEach { item ->
-                QuickActionButton(
-                    item = item,
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        item.onClick()
-                    },
-                    modifier = Modifier.width(76.dp),
-                )
+            actions.chunked(columns).forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    rowItems.forEach { item ->
+                        QuickActionButton(
+                            item = item,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                item.onClick()
+                            },
+                            circleSize = 48.dp,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    repeat(columns - rowItems.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
             }
         }
     }
@@ -342,6 +437,7 @@ private fun QuickActionButton(
     item: QuickActionItem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    circleSize: Dp = 52.dp,
 ) {
     val accent = item.tint ?: MaterialTheme.colorScheme.primary
     Column(
@@ -354,7 +450,7 @@ private fun QuickActionButton(
             shape = CircleShape,
             color = accent.copy(alpha = 0.12f),
             border = BorderStroke(1.dp, accent.copy(alpha = 0.18f)),
-            modifier = Modifier.size(52.dp),
+            modifier = Modifier.size(circleSize),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 if (item.badgeCount > 0) {
@@ -406,11 +502,12 @@ fun FilterChipBar(
     selected: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 2.dp),
 ) {
     LazyRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(horizontal = 2.dp),
+        contentPadding = contentPadding,
     ) {
         items(items = options, key = { it }) { option ->
             val isSelected = option == selected
@@ -455,7 +552,8 @@ fun TransactionRowCard(
     subtitle: String,
     amount: String,
     status: String? = null,
-    icon: ImageVector = Icons.Rounded.ReceiptLong,
+    statusVariant: BadgeVariant? = null,
+    icon: ImageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
     iconTint: Color? = null,
     amountColor: Color? = null,
     onClick: (() -> Unit)? = null,
@@ -525,7 +623,7 @@ fun TransactionRowCard(
                 if (!status.isNullOrBlank()) {
                     StatusBadge(
                         text = status,
-                        variant = statusBadgeVariant(status),
+                        variant = statusVariant ?: statusBadgeVariant(status),
                     )
                 }
             }
@@ -554,17 +652,18 @@ fun TransactionRowCard(
 fun StickyCartBar(
     itemCount: Int,
     totalFormatted: String,
-    ctaLabel: String = "Checkout",
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    ctaLabel: String = "Checkout",
 ) {
     val haptic = LocalHapticFeedback.current
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         color = BrandNavy,
-        shadowElevation = 8.dp,
-        border = BorderStroke(1.dp, BrandEmerald.copy(alpha = 0.25f)),
+        tonalElevation = 0.dp,
+        shadowElevation = 10.dp,
+        border = BorderStroke(1.dp, BrandEmerald.copy(alpha = 0.30f)),
     ) {
         Row(
             modifier = Modifier
@@ -592,7 +691,10 @@ fun StickyCartBar(
                     }
                 }
                 Spacer(modifier = Modifier.width(12.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
                     Text(
                         text = "$itemCount item di keranjang",
                         style = MaterialTheme.typography.labelSmall,
@@ -629,6 +731,8 @@ fun StickyCartBar(
                     text = ctaLabel,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Icon(
@@ -651,6 +755,7 @@ fun KoperasiBottomSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.85f).dp
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -663,7 +768,9 @@ fun KoperasiBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 620.dp),
+                .heightIn(max = maxSheetHeight)
+                .imePadding()
+                .navigationBarsPadding(),
         ) {
             Row(
                 modifier = Modifier
@@ -724,13 +831,12 @@ fun KoperasiBottomSheet(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .navigationBarsPadding()
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                 ) {
                     footer()
                 }
             } else {
-                Spacer(modifier = Modifier.navigationBarsPadding().height(8.dp))
+                Spacer(modifier = Modifier.height(8.dp))
             }
         }
     }

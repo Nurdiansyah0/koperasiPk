@@ -35,6 +35,8 @@ interface AnggotaRepository {
     suspend fun setujuiMasterConsentShu(): ApiResult<MasterConsentResponse>
     suspend fun ajukanTarikTunai(request: AjukanTarikTunaiRequest): ApiResult<AjukanTarikTunaiResponse>
     suspend fun getRiwayatTarikTunai(): ApiResult<List<TarikTunaiItemDto>>
+    suspend fun getHistoriShu(): ApiResult<HistoriShuDataDto>
+    suspend fun getKesehatanKeuangan(): ApiResult<KesehatanKeuanganDto>
 }
 
 class NetworkAnggotaRepository(
@@ -238,6 +240,38 @@ class NetworkAnggotaRepository(
                 } else {
                     ApiResult.Error(
                         result.data.message.ifBlank { result.data.error ?: "Gagal memuat riwayat tarik tunai" }
+                    )
+                }
+            }
+            is ApiResult.Error -> result
+        }
+    }
+
+    override suspend fun getHistoriShu(): ApiResult<HistoriShuDataDto> {
+        return when (val result = safeApiCall(json) { api.getHistoriShu() }) {
+            is ApiResult.Success -> {
+                val payload = result.data.data
+                if (result.data.success && payload != null) {
+                    ApiResult.Success(payload)
+                } else {
+                    ApiResult.Error(
+                        result.data.message.ifBlank { result.data.error ?: "Gagal memuat histori SHU" }
+                    )
+                }
+            }
+            is ApiResult.Error -> result
+        }
+    }
+
+    override suspend fun getKesehatanKeuangan(): ApiResult<KesehatanKeuanganDto> {
+        return when (val result = safeApiCall(json) { api.getKesehatanKeuangan() }) {
+            is ApiResult.Success -> {
+                val payload = result.data.data
+                if (result.data.success && payload != null) {
+                    ApiResult.Success(payload)
+                } else {
+                    ApiResult.Error(
+                        result.data.message.ifBlank { result.data.error ?: "Gagal memuat kesehatan keuangan" }
                     )
                 }
             }

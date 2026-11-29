@@ -35,6 +35,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import id.koperasipk.app.AppContainer
+import id.koperasipk.app.KasirDeepLink
 import id.koperasipk.app.core.datastore.UserSession
 import id.koperasipk.app.core.designsystem.BottomNavItem
 import id.koperasipk.app.core.designsystem.KoperasiBottomBar
@@ -85,6 +86,8 @@ fun KasirRoot(
     session: UserSession,
     onLogout: () -> Unit,
     modifier: Modifier = Modifier,
+    pendingDeepLink: KasirDeepLink? = null,
+    onDeepLinkConsumed: () -> Unit = {},
 ) {
     val repository = remember(container) {
         NetworkKasirRepository(
@@ -163,6 +166,18 @@ fun KasirRoot(
                 is KasirShellEffect.ShowMessage -> snackbarHostState.showSnackbar(effect.message)
             }
         }
+    }
+
+    LaunchedEffect(pendingDeepLink) {
+        val deepLink = pendingDeepLink ?: return@LaunchedEffect
+        when (deepLink.route) {
+            KasirRoutes.PESANAN -> {
+                shellViewModel.onEvent(KasirShellEvent.DismissOrderAlert)
+                navigateToTopLevel(KasirRoutes.PESANAN)
+                shellViewModel.onEvent(KasirShellEvent.PollNow)
+            }
+        }
+        onDeepLinkConsumed()
     }
 
     OrderAlertDialog(

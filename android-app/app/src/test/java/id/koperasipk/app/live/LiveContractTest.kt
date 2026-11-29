@@ -60,6 +60,11 @@ class LiveContractTest {
     private val kasirApi: KasirApi = retrofit.create(KasirApi::class.java)
     private val anggotaApi: AnggotaApi = retrofit.create(AnggotaApi::class.java)
 
+    private fun livePassword(envVar: String): String =
+        System.getenv(envVar)?.takeIf { it.isNotBlank() }
+            ?: System.getenv("KOPERASI_LIVE_PASSWORD")?.takeIf { it.isNotBlank() }
+            ?: "koperasi123"
+
     @Before
     fun checkLiveApiEnabled() {
         Assume.assumeTrue(
@@ -72,7 +77,7 @@ class LiveContractTest {
     fun testAdminContract() = runBlocking {
         // 1. Login as Admin
         authInterceptor.token = null
-        val loginRes = authApi.login(LoginRequest("Admin", "password123"))
+        val loginRes = authApi.login(LoginRequest("Admin", livePassword("KOPERASI_LIVE_ADMIN_PASSWORD")))
         assertTrue("Admin login should succeed", loginRes.success)
         assertNotNull("Token should not be null", loginRes.token)
         authInterceptor.token = loginRes.token
@@ -97,7 +102,7 @@ class LiveContractTest {
     fun testKasirContract() = runBlocking {
         // 1. Login as Kasir (Tanggang)
         authInterceptor.token = null
-        val loginRes = authApi.login(LoginRequest("Tanggang", "password123"))
+        val loginRes = authApi.login(LoginRequest("Tanggang", livePassword("KOPERASI_LIVE_KASIR_PASSWORD")))
         assertTrue("Kasir login should succeed", loginRes.success)
         assertNotNull("Token should not be null", loginRes.token)
         authInterceptor.token = loginRes.token
@@ -123,7 +128,7 @@ class LiveContractTest {
     fun testAnggotaContract() = runBlocking {
         // 1. Login as Anggota (Nurdiansyah)
         authInterceptor.token = null
-        val loginRes = authApi.login(LoginRequest("Nurdiansyah", "password123"))
+        val loginRes = authApi.login(LoginRequest("Nurdiansyah", livePassword("KOPERASI_LIVE_ANGGOTA_PASSWORD")))
         assertTrue("Anggota login should succeed", loginRes.success)
         assertNotNull("Token should not be null", loginRes.token)
         authInterceptor.token = loginRes.token

@@ -12,6 +12,9 @@ interface KoperasiApi {
     @GET("me")
     suspend fun me(): MeResponse
 
+    @POST("me/update-contact")
+    suspend fun updateContact(@Body request: UpdateContactRequest): MeResponse
+
     @POST("logout")
     suspend fun logout(): BasicResponse
 

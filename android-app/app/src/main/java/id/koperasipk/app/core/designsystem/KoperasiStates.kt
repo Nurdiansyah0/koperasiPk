@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -45,8 +46,8 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 fun LoadingState(
-    message: String = "Memuat data...",
     modifier: Modifier = Modifier,
+    message: String = "Memuat data...",
 ) {
     Column(
         modifier = modifier
@@ -142,23 +143,32 @@ fun LoadingState(
 
 @Composable
 fun EmptyState(
+    modifier: Modifier = Modifier,
     title: String = "Belum ada data",
     description: String? = null,
     icon: ImageVector = Icons.Rounded.Inbox,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
-    Column(
-        modifier = modifier
+    val containerModifier = if (compact) {
+        modifier
+            .fillMaxWidth()
+            .wrapContentHeight()
+            .padding(16.dp)
+    } else {
+        modifier
             .fillMaxSize()
-            .padding(24.dp),
+            .padding(24.dp)
+    }
+    Column(
+        modifier = containerModifier,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Box(
             modifier = Modifier
-                .size(72.dp)
+                .size(if (compact) 48.dp else 72.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)),
             contentAlignment = Alignment.Center,
@@ -167,32 +177,36 @@ fun EmptyState(
                 imageVector = icon,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
-                modifier = Modifier.size(34.dp),
+                modifier = Modifier.size(if (compact) 24.dp else 34.dp),
             )
         }
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(if (compact) 10.dp else 16.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
         )
         if (!description.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(if (compact) 4.dp else 6.dp))
             Text(
                 text = description,
-                style = MaterialTheme.typography.bodyMedium,
+                style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
         }
         if (!actionLabel.isNullOrBlank() && onAction != null) {
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(if (compact) 12.dp else 18.dp))
             OutlinedButton(
                 onClick = onAction,
                 shape = RoundedCornerShape(999.dp),
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+                contentPadding = if (compact) {
+                    PaddingValues(horizontal = 18.dp, vertical = 8.dp)
+                } else {
+                    PaddingValues(horizontal = 24.dp, vertical = 12.dp)
+                },
             ) {
                 Text(text = actionLabel, fontWeight = FontWeight.SemiBold)
             }

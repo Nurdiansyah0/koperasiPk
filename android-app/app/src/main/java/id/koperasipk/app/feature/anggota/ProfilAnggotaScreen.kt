@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -45,12 +47,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.koperasipk.app.core.common.CurrencyFormatter
 import id.koperasipk.app.core.datastore.UserSession
 import id.koperasipk.app.core.designsystem.BadgeVariant
+import id.koperasipk.app.core.designsystem.BrandEmerald
 import id.koperasipk.app.core.designsystem.BrandEmeraldDark
 import id.koperasipk.app.core.designsystem.BrandNavy
 import id.koperasipk.app.core.designsystem.ErrorState
@@ -69,6 +74,7 @@ fun ProfilAnggotaScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val focusManager = LocalFocusManager.current
 
     LaunchedEffect(viewModel) {
         viewModel.effects.collect { effect ->
@@ -136,19 +142,26 @@ fun ProfilAnggotaScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(68.dp)
-                                        .clip(CircleShape)
-                                        .background(Brush.linearGradient(listOf(BrandNavy, BrandEmeraldDark))),
-                                    contentAlignment = Alignment.Center,
+                                Surface(
+                                    shape = CircleShape,
+                                    border = BorderStroke(2.dp, BrandEmerald.copy(alpha = 0.35f)),
+                                    modifier = Modifier.size(84.dp),
                                 ) {
-                                    Text(
-                                        text = initial,
-                                        style = MaterialTheme.typography.headlineSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White,
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(4.dp)
+                                            .clip(CircleShape)
+                                            .background(Brush.linearGradient(listOf(BrandNavy, BrandEmeraldDark))),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = initial,
+                                            style = MaterialTheme.typography.headlineMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = Color.White,
+                                        )
+                                    }
                                 }
                                 Text(
                                     text = displayName,
@@ -178,19 +191,36 @@ fun ProfilAnggotaScreen(
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                     )
+                                    val dividerColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
                                     FinanceRow("Saldo Bebas", CurrencyFormatter.format(profil.saldo))
-                                    HorizontalDivider()
+                                    HorizontalDivider(thickness = 0.75.dp, color = dividerColor)
                                     FinanceRow("Simpanan Pokok (Agunan)", CurrencyFormatter.format(profil.simpananPokok))
-                                    HorizontalDivider()
+                                    HorizontalDivider(thickness = 0.75.dp, color = dividerColor)
                                     FinanceRow("Allowance Koperasi", CurrencyFormatter.format(profil.allowanceHutang))
-                                    HorizontalDivider()
+                                    HorizontalDivider(thickness = 0.75.dp, color = dividerColor)
                                     FinanceRow("Total Limit Kredit", CurrencyFormatter.format(profil.limitHutang))
-                                    HorizontalDivider()
-                                    FinanceRow("Total Hutang", CurrencyFormatter.format(profil.hutang))
-                                    HorizontalDivider()
-                                    FinanceRow("Sisa Pagu Kredit", CurrencyFormatter.format(profil.sisaLimitHutang))
-                                    HorizontalDivider()
-                                    FinanceRow("SHU Berjalan", CurrencyFormatter.format(profil.shu))
+                                    HorizontalDivider(thickness = 0.75.dp, color = dividerColor)
+                                    FinanceRow(
+                                        label = "Total Hutang",
+                                        value = CurrencyFormatter.format(profil.hutang),
+                                        valueColor = if (profil.hutang > 0.0) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                    )
+                                    HorizontalDivider(thickness = 0.75.dp, color = dividerColor)
+                                    FinanceRow(
+                                        label = "Sisa Pagu Kredit",
+                                        value = CurrencyFormatter.format(profil.sisaLimitHutang),
+                                        valueColor = BrandEmeraldDark,
+                                    )
+                                    HorizontalDivider(thickness = 0.75.dp, color = dividerColor)
+                                    FinanceRow(
+                                        label = "SHU Berjalan",
+                                        value = CurrencyFormatter.format(profil.shu),
+                                        valueColor = BrandEmeraldDark,
+                                    )
                                 }
                             }
                         }
@@ -210,6 +240,9 @@ fun ProfilAnggotaScreen(
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                 )
+                                val canSaveUsername = !state.isUpdatingUsername &&
+                                    state.usernameInput.isNotBlank() &&
+                                    state.usernameInput.trim() != state.initialUsername
                                 OutlinedTextField(
                                     value = state.usernameInput,
                                     onValueChange = { viewModel.onEvent(ProfilAnggotaEvent.UsernameChanged(it)) },
@@ -218,6 +251,15 @@ fun ProfilAnggotaScreen(
                                     singleLine = true,
                                     enabled = !state.isUpdatingUsername,
                                     shape = RoundedCornerShape(14.dp),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = {
+                                            focusManager.clearFocus()
+                                            if (canSaveUsername) {
+                                                viewModel.onEvent(ProfilAnggotaEvent.SubmitUpdateProfile)
+                                            }
+                                        },
+                                    ),
                                     modifier = Modifier.fillMaxWidth(),
                                 )
 
@@ -261,8 +303,11 @@ fun ProfilAnggotaScreen(
                                 }
 
                                 Button(
-                                    onClick = { viewModel.onEvent(ProfilAnggotaEvent.SubmitUpdateProfile) },
-                                    enabled = !state.isUpdatingUsername && state.usernameInput.isNotBlank(),
+                                    onClick = {
+                                        focusManager.clearFocus()
+                                        viewModel.onEvent(ProfilAnggotaEvent.SubmitUpdateProfile)
+                                    },
+                                    enabled = canSaveUsername,
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -304,7 +349,11 @@ fun ProfilAnggotaScreen(
 }
 
 @Composable
-private fun FinanceRow(label: String, value: String) {
+private fun FinanceRow(
+    label: String,
+    value: String,
+    valueColor: Color = MaterialTheme.colorScheme.onSurface,
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -319,6 +368,7 @@ private fun FinanceRow(label: String, value: String) {
             text = value,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Bold,
+            color = valueColor,
         )
     }
 }

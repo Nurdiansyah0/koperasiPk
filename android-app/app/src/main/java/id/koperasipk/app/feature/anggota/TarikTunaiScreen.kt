@@ -3,7 +3,6 @@ package id.koperasipk.app.feature.anggota
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -19,7 +18,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -35,6 +37,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -51,8 +54,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.koperasipk.app.core.common.CurrencyFormatter
@@ -261,17 +268,12 @@ fun TarikTunaiScreen(
 
                         if (state.history.isEmpty()) {
                             item(key = "riwayat_empty") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(160.dp),
-                                ) {
-                                    EmptyState(
-                                        title = "Belum ada riwayat penarikan",
-                                        description = "Pengajuan tarik tunai Anda akan tampil di sini.",
-                                        icon = Icons.Rounded.History,
-                                    )
-                                }
+                                EmptyState(
+                                    title = "Belum ada riwayat penarikan",
+                                    description = "Pengajuan tarik tunai Anda akan tampil di sini.",
+                                    icon = Icons.Rounded.History,
+                                    compact = true,
+                                )
                             }
                         } else {
                             items(
@@ -322,8 +324,11 @@ private fun EligibilityStatusCard(
                         text = "Verifikasi Kelayakan Sistem",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
+                Spacer(modifier = Modifier.width(8.dp))
                 StatusBadge(
                     text = if (eligibility.isEligible) "Memenuhi Syarat" else "Belum Memenuhi",
                     variant = if (eligibility.isEligible) BadgeVariant.SUCCESS else BadgeVariant.DANGER,
@@ -461,11 +466,15 @@ private fun MasterConsentCard(
         color = if (hasMasterConsent) {
             MaterialTheme.colorScheme.secondaryContainer
         } else {
-            MaterialTheme.colorScheme.surfaceVariant
+            MaterialTheme.colorScheme.surface
         },
         border = BorderStroke(
             width = 1.dp,
-            color = if (hasMasterConsent) BrandEmeraldDark else MaterialTheme.colorScheme.outline,
+            color = if (hasMasterConsent) {
+                BrandEmeraldDark
+            } else {
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+            },
         ),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -484,6 +493,7 @@ private fun MasterConsentCard(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
                 )
+                Spacer(modifier = Modifier.width(8.dp))
                 StatusBadge(
                     text = if (hasMasterConsent) "Aktif" else "Perlu Persetujuan",
                     variant = if (hasMasterConsent) BadgeVariant.SUCCESS else BadgeVariant.WARNING,
@@ -497,12 +507,23 @@ private fun MasterConsentCard(
             if (!hasMasterConsent) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .toggleable(
+                            value = checked,
+                            role = Role.Checkbox,
+                            enabled = !isSubmitting,
+                            onValueChange = onCheckedChange,
+                        )
+                        .padding(vertical = 4.dp),
                 ) {
                     Checkbox(
                         checked = checked,
-                        onCheckedChange = onCheckedChange,
+                        onCheckedChange = null,
+                        enabled = !isSubmitting,
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "Saya memahami dan menyetujui konsekuensi pemotongan SHU ini.",
                         style = MaterialTheme.typography.bodySmall,
@@ -511,8 +532,12 @@ private fun MasterConsentCard(
                     )
                 }
                 OutlinedButton(
-                    onClick = onAgreeMasterConsent,
-                    enabled = !isSubmitting,
+                    onClick = {
+                        if (checked) {
+                            onAgreeMasterConsent()
+                        }
+                    },
+                    enabled = !isSubmitting && checked,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -534,6 +559,7 @@ private fun TarikTunaiFormCard(
     eligibility: KelayakanTarikTunaiDto,
     onEvent: (TarikTunaiEvent) -> Unit,
 ) {
+    val focusManager = LocalFocusManager.current
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -580,6 +606,8 @@ private fun TarikTunaiFormCard(
                     "Minimal Rp 1.000 (divalidasi server)"
                 },
                 enabled = !state.isSubmitting,
+                imeAction = ImeAction.Done,
+                onImeAction = { focusManager.clearFocus() },
             )
 
             FlowRow(
@@ -587,18 +615,18 @@ private fun TarikTunaiFormCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 listOf(25_000L, 50_000L, 75_000L, 100_000L).forEach { amount ->
-                    FilterChip(
+                    TarikTunaiPresetPillChip(
+                        label = CurrencyFormatter.format(amount),
                         selected = state.nominalInput == amount.toString(),
                         onClick = { onEvent(TarikTunaiEvent.QuickAmountSelected(amount)) },
-                        label = { Text(CurrencyFormatter.format(amount)) },
                     )
                 }
                 val serverQuota = eligibility.resolvedMaxQuota.roundToLong()
                 if (state.sumberDana == SumberDanaTarikTunai.SHU && serverQuota > 0L) {
-                    FilterChip(
+                    TarikTunaiPresetPillChip(
+                        label = "Maksimal (${CurrencyFormatter.format(serverQuota)})",
                         selected = state.nominalInput == serverQuota.toString(),
                         onClick = { onEvent(TarikTunaiEvent.QuickAmountSelected(serverQuota)) },
-                        label = { Text("Maksimal (${CurrencyFormatter.format(serverQuota)})") },
                     )
                 }
             }
@@ -610,6 +638,15 @@ private fun TarikTunaiFormCard(
                 singleLine = true,
                 enabled = !state.isSubmitting,
                 shape = RoundedCornerShape(14.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        focusManager.clearFocus()
+                        if (!state.isSubmitting && state.nominalInput.isNotBlank()) {
+                            onEvent(TarikTunaiEvent.SubmitTarikTunai)
+                        }
+                    },
+                ),
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -638,7 +675,10 @@ private fun TarikTunaiFormCard(
             }
 
             Button(
-                onClick = { onEvent(TarikTunaiEvent.SubmitTarikTunai) },
+                onClick = {
+                    focusManager.clearFocus()
+                    onEvent(TarikTunaiEvent.SubmitTarikTunai)
+                },
                 enabled = !state.isSubmitting && state.nominalInput.isNotBlank(),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
@@ -717,6 +757,41 @@ private fun SumberDanaOptionCard(
 }
 
 @Composable
+private fun TarikTunaiPresetPillChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        shape = RoundedCornerShape(999.dp),
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+            containerColor = MaterialTheme.colorScheme.surface,
+            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+            selectedBorderColor = MaterialTheme.colorScheme.primary,
+        ),
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun TarikTunaiHistoryItemCard(item: TarikTunaiItemDto) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -732,22 +807,27 @@ private fun TarikTunaiHistoryItemCard(item: TarikTunaiItemDto) {
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
+                FlowRow(
+                    modifier = Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
                         text = "#${item.kodePenarikan ?: "TRK-${item.tarikId}"}",
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.align(Alignment.CenterVertically),
                     )
                     StatusBadge(
                         text = item.sumberDana.uppercase(),
                         variant = BadgeVariant.INFO,
+                        modifier = Modifier.align(Alignment.CenterVertically),
                     )
                     val statusLabel = when (item.status.lowercase()) {
                         "completed" -> "Diserahkan"
@@ -759,12 +839,14 @@ private fun TarikTunaiHistoryItemCard(item: TarikTunaiItemDto) {
                         variant = statusBadgeVariant(
                             if (item.status.equals("completed", ignoreCase = true)) "selesai" else item.status
                         ),
+                        modifier = Modifier.align(Alignment.CenterVertically),
                     )
                 }
                 Text(
                     text = CurrencyFormatter.format(item.nominal),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
                     color = if (item.status.equals("rejected", ignoreCase = true)) {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     } else {

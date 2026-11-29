@@ -1,5 +1,45 @@
 package model
 
+import (
+	"encoding/json"
+	"strconv"
+	"strings"
+)
+
+// FlexString accepts either a JSON string or a JSON number (e.g. kasir_id: "all" or 3, per_page: "all" or 20).
+type FlexString string
+
+func (f *FlexString) UnmarshalJSON(data []byte) error {
+	s := strings.TrimSpace(string(data))
+	if s == "" || s == "null" {
+		*f = ""
+		return nil
+	}
+	if strings.HasPrefix(s, "\"") {
+		var str string
+		if err := json.Unmarshal(data, &str); err != nil {
+			return err
+		}
+		*f = FlexString(str)
+		return nil
+	}
+	// Numeric or boolean literal
+	*f = FlexString(s)
+	return nil
+}
+
+func (f FlexString) IntOr(def int) int {
+	s := strings.TrimSpace(string(f))
+	if s == "" {
+		return def
+	}
+	v, err := strconv.Atoi(s)
+	if err != nil {
+		return def
+	}
+	return v
+}
+
 // ─── Dashboard Admin ─────────────────────────────────────────────────────────
 
 type StokKritisItemDTO struct {
@@ -32,20 +72,25 @@ type AdminDashboardResponse struct {
 	NearExpiryCount         int                 `json:"near_expiry_count"`
 }
 
-// ─── Barang & Stok Admin ─────────────────────────────────────────────────────
+// ─── Barang, Restock, Mutasi, Opname, PKM ────────────────────────────────────
 
 type AdminBarangDTO struct {
-	BarangID       int      `json:"barang_id"`
-	NamaBarang     string   `json:"nama_barang"`
-	Stok           int      `json:"stok"`
-	StokToko       *int     `json:"stok_toko,omitempty"`
-	StokGudang     *int     `json:"stok_gudang,omitempty"`
-	HargaModal     float64  `json:"harga_modal"`
-	HargaJual      float64  `json:"harga_jual"`
-	Keuntungan     float64  `json:"keuntungan"`
-	Pkm            *int     `json:"pkm,omitempty"`
-	Satuan         *string  `json:"satuan,omitempty"`
-	Kategori       *string  `json:"kategori,omitempty"`
+	BarangID             int      `json:"barang_id"`
+	NamaBarang           string   `json:"nama_barang"`
+	Stok                 int      `json:"stok"`
+	StokToko             *int     `json:"stok_toko,omitempty"`
+	StokGudang           *int     `json:"stok_gudang,omitempty"`
+	TglKadaluarsaToko    *string  `json:"tgl_kadaluarsa_toko"`
+	TglKadaluarsaGudang  *string  `json:"tgl_kadaluarsa_gudang"`
+	HariKadaluarsaToko   *int     `json:"hari_kadaluarsa_toko"`
+	StatusKadaluarsaToko string   `json:"status_kadaluarsa_toko"`
+	HariKadaluarsaGudang *int     `json:"hari_kadaluarsa_gudang"`
+	StatusKadaluarsaGud  string   `json:"status_kadaluarsa_gudang"`
+	Pkm                  *int     `json:"pkm,omitempty"`
+	HargaModal           float64  `json:"harga_modal"`
+	HargaJual            float64  `json:"harga_jual"`
+	Keuntungan           *float64 `json:"keuntungan,omitempty"`
+	UpdatedAt            *string  `json:"updated_at,omitempty"`
 }
 
 type AdminBarangListResponse struct {
@@ -54,24 +99,25 @@ type AdminBarangListResponse struct {
 }
 
 type TambahBarangRequest struct {
-	NamaBarang string  `json:"nama_barang" binding:"required"`
-	HargaModal float64 `json:"harga_modal" binding:"required,min=0"`
-	HargaJual  float64 `json:"harga_jual" binding:"required,min=0"`
-	StokToko   int     `json:"stok_toko"`
-	StokGudang int     `json:"stok_gudang"`
-	Pkm        *int    `json:"pkm,omitempty"`
-	Satuan     *string `json:"satuan,omitempty"`
-	Kategori   *string `json:"kategori,omitempty"`
+	NamaBarang          string  `json:"nama_barang" binding:"required"`
+	Stok                *int    `json:"stok,omitempty"`
+	StokToko            *int    `json:"stok_toko,omitempty"`
+	StokGudang          *int    `json:"stok_gudang,omitempty"`
+	Pkm                 *int    `json:"pkm,omitempty"`
+	HargaModal          float64 `json:"harga_modal" binding:"min=0"`
+	HargaJual           float64 `json:"harga_jual" binding:"min=0"`
+	TglKadaluarsaToko   *string `json:"tgl_kadaluarsa_toko,omitempty"`
+	TglKadaluarsaGudang *string `json:"tgl_kadaluarsa_gudang,omitempty"`
 }
 
 type UpdateBarangRequest struct {
-	BarangID   int     `json:"barang_id" binding:"required"`
-	NamaBarang string  `json:"nama_barang" binding:"required"`
-	HargaModal float64 `json:"harga_modal" binding:"required,min=0"`
-	HargaJual  float64 `json:"harga_jual" binding:"required,min=0"`
-	Pkm        *int    `json:"pkm,omitempty"`
-	Satuan     *string `json:"satuan,omitempty"`
-	Kategori   *string `json:"kategori,omitempty"`
+	BarangID            int      `json:"barang_id" binding:"required"`
+	NamaBarang          string   `json:"nama_barang" binding:"required"`
+	Pkm                 *int     `json:"pkm,omitempty"`
+	HargaModal          *float64 `json:"harga_modal,omitempty"`
+	HargaJual           *float64 `json:"harga_jual,omitempty"`
+	TglKadaluarsaToko   *string  `json:"tgl_kadaluarsa_toko,omitempty"`
+	TglKadaluarsaGudang *string  `json:"tgl_kadaluarsa_gudang,omitempty"`
 }
 
 type HapusBarangRequest struct {
@@ -79,203 +125,166 @@ type HapusBarangRequest struct {
 }
 
 type RestockBarangRequest struct {
-	BarangID        int      `json:"barang_id" binding:"required"`
-	JumlahTambah    int      `json:"jumlah_tambah" binding:"required,min=1"`
-	HargaBeliSatuan *float64 `json:"harga_beli_satuan,omitempty"`
-	TujuanLokasi    *string  `json:"tujuan_lokasi,omitempty"`
-	Catatan         *string  `json:"catatan,omitempty"`
+	BarangID          int     `json:"barang_id" binding:"required"`
+	JumlahTambah      int     `json:"jumlah_tambah" binding:"required,min=1"`
+	HargaBeliSatuan   float64 `json:"harga_beli_satuan" binding:"min=0"`
+	SumberDana        string  `json:"sumber_dana" binding:"required"`
+	Alokasi           *string `json:"alokasi,omitempty"`
+	TanggalKadaluarsa *string `json:"tanggal_kadaluarsa,omitempty"`
+	Catatan           *string `json:"catatan,omitempty"`
 }
 
-type MutasiStokRequest struct {
-	BarangID int    `json:"barang_id" binding:"required"`
-	Jumlah   int    `json:"jumlah" binding:"required,min=1"`
-	Tipe     string `json:"tipe" binding:"required"` // "gudang_ke_toko" atau "toko_ke_gudang"
-	Catatan  *string `json:"catatan,omitempty"`
+type StokMutationDataDTO struct {
+	BarangID            int     `json:"barang_id"`
+	StokToko            int     `json:"stok_toko"`
+	StokGudang          int     `json:"stok_gudang"`
+	TglKadaluarsaToko   *string `json:"tgl_kadaluarsa_toko,omitempty"`
+	TglKadaluarsaGudang *string `json:"tgl_kadaluarsa_gudang,omitempty"`
+	TotalStok           int     `json:"total_stok"`
 }
 
 type StokMutationResponse struct {
-	Success    bool   `json:"success"`
-	Message    string `json:"message"`
-	StokBaru   int    `json:"stok_baru"`
-	StokToko   int    `json:"stok_toko"`
-	StokGudang int    `json:"stok_gudang"`
+	Success bool                 `json:"success"`
+	Message string               `json:"message"`
+	Error   *string              `json:"error,omitempty"`
+	Data    *StokMutationDataDTO `json:"data,omitempty"`
 }
 
-// ─── Anggota & User Management Admin ─────────────────────────────────────────
-
-type AdminAnggotaDTO struct {
-	AnggotaID   int     `json:"anggota_id"`
-	UserID      int     `json:"user_id"`
-	NamaLengkap *string `json:"nama_lengkap,omitempty"`
-	Username    string  `json:"username"`
-	Saldo       float64 `json:"saldo"`
-	Hutang      float64 `json:"hutang"`
-	Shu         float64 `json:"shu"`
+type BulkRestockItemRequest struct {
+	BarangID          int     `json:"barang_id" binding:"required"`
+	JumlahTambah      int     `json:"jumlah_tambah" binding:"required,min=1"`
+	HargaBeliSatuan   float64 `json:"harga_beli_satuan" binding:"min=0"`
+	Alokasi           *string `json:"alokasi,omitempty"`
+	TanggalKadaluarsa *string `json:"tanggal_kadaluarsa,omitempty"`
 }
 
-type AdminAnggotaListResponse struct {
-	Success bool              `json:"success"`
-	Data    []AdminAnggotaDTO `json:"data"`
+type BulkRestockRequest struct {
+	Items        []BulkRestockItemRequest `json:"items" binding:"required,min=1"`
+	SumberDana   string                   `json:"sumber_dana" binding:"required"`
+	NomorFaktur  *string                  `json:"nomor_faktur,omitempty"`
+	NamaSupplier *string                  `json:"nama_supplier,omitempty"`
+	Catatan      *string                  `json:"catatan,omitempty"`
 }
 
-type TambahUserRequest struct {
-	Username    string `json:"username" binding:"required"`
-	Password    string `json:"password" binding:"required,min=6"`
-	Role        string `json:"role" binding:"required"`
-	NamaLengkap string `json:"nama_lengkap" binding:"required"`
+type BulkRestockDataDTO struct {
+	TotalBiaya   float64 `json:"total_biaya"`
+	TotalItems   int     `json:"total_items"`
+	NomorFaktur  *string `json:"nomor_faktur,omitempty"`
+	NamaSupplier *string `json:"nama_supplier,omitempty"`
 }
 
-type UpdateUserRequest struct {
-	UserID      int     `json:"user_id" binding:"required"`
-	NamaLengkap *string `json:"nama_lengkap,omitempty"`
-	Role        *string `json:"role,omitempty"`
+type BulkRestockResponse struct {
+	Success bool                `json:"success"`
+	Message string              `json:"message"`
+	Error   *string             `json:"error,omitempty"`
+	Data    *BulkRestockDataDTO `json:"data,omitempty"`
 }
 
-type ResetPasswordUserRequest struct {
-	UserID       int    `json:"user_id" binding:"required"`
-	PasswordBaru string `json:"password_baru" binding:"required,min=6"`
+type RiwayatRestockDTO struct {
+	RestockID       int     `json:"restock_id"`
+	NamaBarang      string  `json:"nama_barang"`
+	NamaAdmin       string  `json:"nama_admin"`
+	JumlahTambah    int     `json:"jumlah_tambah"`
+	HargaBeliSatuan float64 `json:"harga_beli_satuan"`
+	TotalBiaya      float64 `json:"total_biaya"`
+	SumberDana      string  `json:"sumber_dana"`
+	Catatan         *string `json:"catatan,omitempty"`
+	Tanggal         string  `json:"tanggal"`
 }
 
-type HapusUserRequest struct {
-	UserID int `json:"user_id" binding:"required"`
+type RiwayatRestockResponse struct {
+	Success          bool                `json:"success"`
+	Data             []RiwayatRestockDTO `json:"data"`
+	TotalPengeluaran float64             `json:"total_pengeluaran"`
 }
 
-// ─── Setoran Kasir Admin ─────────────────────────────────────────────────────
-
-type SetoranKasirItemDTO struct {
-	ID        int     `json:"id"`
-	SetoranID int     `json:"setoran_id"`
-	Nominal   float64 `json:"nominal"`
-	NamaKasir *string `json:"nama_kasir,omitempty"`
-	Tanggal   *string `json:"tanggal,omitempty"`
-	CreatedAt *string `json:"created_at,omitempty"`
-	Status    string  `json:"status"`
+type MutasiStokRequest struct {
+	BarangID int     `json:"barang_id" binding:"required"`
+	Tipe     string  `json:"tipe" binding:"required"`
+	Jumlah   int     `json:"jumlah" binding:"required,min=1"`
+	Catatan  *string `json:"catatan,omitempty"`
 }
 
-type SetoranKasirListResponse struct {
-	Success bool                  `json:"success"`
-	Data    []SetoranKasirItemDTO `json:"data"`
+type AutoRefillItemRequest struct {
+	BarangID int `json:"barang_id" binding:"required"`
+	Jumlah   int `json:"jumlah" binding:"required,min=1"`
 }
 
-type ApproveSetoranRequest struct {
-	SetoranID int `json:"setoran_id" binding:"required"`
+type AutoRefillRequest struct {
+	Items []AutoRefillItemRequest `json:"items,omitempty"`
 }
 
-// ─── SHU Management Admin ────────────────────────────────────────────────────
-
-type ShuManagementSummaryDTO struct {
-	TotalShu     float64 `json:"total_shu"`
-	TotalSaldo   float64 `json:"total_saldo"`
-	TotalHutang  float64 `json:"total_hutang"`
-	TotalAnggota int     `json:"total_anggota"`
+type AutoRefillResponse struct {
+	Success       bool    `json:"success"`
+	Message       string  `json:"message"`
+	Error         *string `json:"error,omitempty"`
+	TotalRefilled int     `json:"total_refilled"`
+	ItemsRefilled int     `json:"items_refilled"`
 }
 
-type ShuAnggotaDTO struct {
-	AnggotaID   int     `json:"anggota_id"`
-	NamaLengkap string  `json:"nama_lengkap"`
-	Shu         float64 `json:"shu"`
-	Saldo       float64 `json:"saldo"`
-	Hutang      float64 `json:"hutang"`
+type WriteOffExpiredRequest struct {
+	BarangID int     `json:"barang_id" binding:"required"`
+	Lokasi   string  `json:"lokasi" binding:"required"`
+	Jumlah   int     `json:"jumlah" binding:"required,min=1"`
+	Alasan   *string `json:"alasan,omitempty"`
 }
 
-type ShuManagementDataDTO struct {
-	Summary ShuManagementSummaryDTO `json:"summary"`
-	Anggota []ShuAnggotaDTO         `json:"anggota"`
+type OpnameAdjustmentRequest struct {
+	BarangID   int     `json:"barang_id" binding:"required"`
+	StokAwal   int     `json:"stok_awal"`
+	StokAkhir  int     `json:"stok_akhir"`
+	Selisih    int     `json:"selisih"`
+	Lokasi     string  `json:"lokasi"`
+	Keterangan *string `json:"keterangan,omitempty"`
 }
 
-type ShuManagementResponse struct {
-	Success bool                  `json:"success"`
-	Data    *ShuManagementDataDTO `json:"data,omitempty"`
+type OpnameMassalRequest struct {
+	Adjustments []OpnameAdjustmentRequest `json:"adjustments" binding:"required,min=1"`
 }
 
-type TopupShuRequest struct {
-	NamaAnggota string  `json:"nama_anggota" binding:"required"`
-	Nominal     float64 `json:"nominal" binding:"required,min=1"`
+// ─── PKM Analysis ────────────────────────────────────────────────────────────
+
+type PkmItemDTO struct {
+	BarangID             int     `json:"barang_id"`
+	NamaBarang           string  `json:"nama_barang"`
+	Stok                 int     `json:"stok"`
+	StokToko             *int    `json:"stok_toko,omitempty"`
+	StokGudang           *int    `json:"stok_gudang,omitempty"`
+	HargaModal           float64 `json:"harga_modal"`
+	HargaJual            float64 `json:"harga_jual"`
+	SalesPeriodDays      int     `json:"sales_period_days"`
+	TotalSold            int     `json:"total_sold"`
+	Ads                  float64 `json:"ads"`
+	LeadTimeDays         int     `json:"lead_time_days"`
+	RecommendedPkm       int     `json:"recommended_pkm"`
+	RecommendedBuy       int     `json:"recommended_buy"`
+	EstimasiBiayaKulakan float64 `json:"estimasi_biaya_kulakan"`
+	Pkm                  int     `json:"pkm"`
+	StatusPkm            string  `json:"status_pkm"`
 }
 
-type ProsesKonversiShuRequest struct {
-	AnggotaID int     `json:"anggota_id" binding:"required"`
-	Nominal   float64 `json:"nominal" binding:"required,min=1"`
-	Target    string  `json:"target" binding:"required"` // "wallet" atau "hutang"
+type PkmSummaryDTO struct {
+	TotalBarang          int     `json:"total_barang"`
+	Days                 int     `json:"days"`
+	LeadTimeDays         int     `json:"lead_time_days"`
+	TotalPkmUnits        int     `json:"total_pkm_units"`
+	AvgPkm               float64 `json:"avg_pkm"`
+	TotalEstimatedBudget float64 `json:"total_estimated_budget"`
+	TotalItemsToBuy      int     `json:"total_items_to_buy"`
 }
 
-// ─── Laporan Transaksi Admin ─────────────────────────────────────────────────
-
-type LaporanTransaksiRequest struct {
-	TanggalAwal  *string `json:"tanggal_awal,omitempty"`
-	TanggalAkhir *string `json:"tanggal_akhir,omitempty"`
-	KasirID      *int    `json:"kasir_id,omitempty"`
+type PkmAnalysisResponse struct {
+	Success bool           `json:"success"`
+	Data    []PkmItemDTO   `json:"data"`
+	Summary *PkmSummaryDTO `json:"summary,omitempty"`
 }
 
-type LaporanSummaryDTO struct {
-	TotalTransaksi  int     `json:"total_transaksi"`
-	TotalPendapatan float64 `json:"total_pendapatan"`
-	TotalKeuntungan float64 `json:"total_keuntungan"`
+type UpdatePkmRequest struct {
+	BarangID int `json:"barang_id" binding:"required"`
+	Pkm      int `json:"pkm" binding:"required,min=1"`
 }
 
-type LaporanTransaksiItemDTO struct {
-	TransaksiID      int     `json:"transaksi_id"`
-	Tanggal          string  `json:"tanggal"`
-	NamaKasir        string  `json:"nama_kasir"`
-	NamaAnggota      string  `json:"nama_anggota"`
-	TotalHarga       float64 `json:"total_harga"`
-	TotalKeuntungan  float64 `json:"total_keuntungan"`
-	MetodePembayaran string  `json:"metode_pembayaran"`
-	Status           string  `json:"status"`
-}
-
-type LaporanTransaksiResponse struct {
-	Success bool                      `json:"success"`
-	Summary *LaporanSummaryDTO        `json:"summary,omitempty"`
-	Data    []LaporanTransaksiItemDTO `json:"data"`
-}
-
-// ─── Jabatan Management Admin ────────────────────────────────────────────────
-
-type JabatanItemDTO struct {
-	JabatanID      int     `json:"jabatan_id"`
-	UserID         int     `json:"user_id"`
-	Username       string  `json:"username"`
-	NamaLengkap    string  `json:"nama_lengkap"`
-	Role           string  `json:"role"`
-	Status         string  `json:"status"`
-	Catatan        *string `json:"catatan,omitempty"`
-	AssignedAt     *string `json:"assigned_at,omitempty"`
-	RevokedAt      *string `json:"revoked_at,omitempty"`
-	DitugaskanOleh string  `json:"ditugaskan_oleh"`
-}
-
-type JabatanListResponse struct {
-	Success bool             `json:"success"`
-	Data    []JabatanItemDTO `json:"data"`
-}
-
-type AssignJabatanRequest struct {
-	UserID  int     `json:"user_id" binding:"required"`
-	Role    string  `json:"role" binding:"required"`
-	Catatan *string `json:"catatan,omitempty"`
-}
-
-type RevokeJabatanRequest struct {
-	JabatanID int `json:"jabatan_id" binding:"required"`
-}
-
-// ─── Laporan Tarik Tunai Admin ───────────────────────────────────────────────
-
-type TarikTunaiReportItemDTO struct {
-	TarikID        int     `json:"tarik_id"`
-	NamaAnggota    string  `json:"nama_anggota"`
-	KasirName      string  `json:"kasir_name"`
-	Nominal        float64 `json:"nominal"`
-	SumberDana     string  `json:"sumber_dana"`
-	TransaksiID    *int    `json:"transaksi_id,omitempty"`
-	BelanjaNominal float64 `json:"belanja_nominal"`
-	PersetujuanShu bool    `json:"persetujuan_shu"`
-	Keterangan     *string `json:"keterangan,omitempty"`
-	CreatedAt      *string `json:"created_at,omitempty"`
-}
-
-type LaporanTarikTunaiResponse struct {
-	Success bool                      `json:"success"`
-	Data    []TarikTunaiReportItemDTO `json:"data"`
+type AutoCalculatePkmRequest struct {
+	Days         int `json:"days"`
+	LeadTimeDays int `json:"lead_time_days"`
 }

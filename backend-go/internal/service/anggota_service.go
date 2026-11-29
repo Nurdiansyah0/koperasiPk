@@ -2,7 +2,7 @@ package service
 
 import (
 	"errors"
-	"fmt"
+	"strings"
 
 	"github.com/koperasipk/backend-go/internal/model"
 	"github.com/koperasipk/backend-go/internal/repository"
@@ -20,10 +20,24 @@ func (s *AnggotaService) GetProfil(userID int) (*model.ProfilAnggotaDTO, error) 
 	return s.anggotaRepo.GetProfil(userID)
 }
 
+func (s *AnggotaService) UpdateProfile(userID int, username string) error {
+	return s.anggotaRepo.UpdateProfile(userID, username)
+}
+
+func (s *AnggotaService) ChangePassword(userID int, currentPassword, newPassword string) error {
+	if strings.TrimSpace(currentPassword) == "" {
+		return model.NewValidationError("Password saat ini wajib diisi.", "current_password", "Password saat ini wajib diisi.")
+	}
+	if len(newPassword) < 6 {
+		return model.NewValidationError("Password baru minimal 6 karakter.", "new_password", "Password baru minimal 6 karakter.")
+	}
+	return s.anggotaRepo.ChangePassword(userID, currentPassword, newPassword)
+}
+
 func (s *AnggotaService) GetHistoriTransaksi(userID, page, perPage int) (*model.TransaksiPaginatorDTO, error) {
 	anggota, _, err := s.anggotaRepo.GetAnggotaByUserID(userID)
 	if err != nil {
-		return nil, errors.New("Data anggota tidak ditemukan")
+		return nil, err
 	}
 	return s.anggotaRepo.GetHistoriTransaksi(anggota.AnggotaID, page, perPage)
 }
@@ -32,43 +46,19 @@ func (s *AnggotaService) GetBarang() ([]model.BarangAnggotaDTO, error) {
 	return s.anggotaRepo.GetBarang()
 }
 
-func (s *AnggotaService) GetPaketBelanja() ([]model.PaketBelanjaDTO, error) {
-	// Standard paket belanja hemat koperasi
-	pakets := []model.PaketBelanjaDTO{
-		{
-			ID:          "paket_sarapan",
-			NamaPaket:   "Paket Sarapan Hemat",
-			Deskripsi:   "Roti dan kopi sachet untuk sarapan pagi praktis.",
-			Tag:         "Paling Populer",
-			Icon:        "☕",
-			TotalHarga:  15000,
-			IsAvailable: true,
-			Items: []model.PaketItemDTO{
-				{BarangID: 1, NamaBarang: "Kopi Sachet", Jumlah: 2, Qty: 2, HargaSatuan: 3000, Subtotal: 6000, StokTersedia: 10},
-				{BarangID: 2, NamaBarang: "Roti Manis", Jumlah: 1, Qty: 1, HargaSatuan: 9000, Subtotal: 9000, StokTersedia: 10},
-			},
-		},
-		{
-			ID:          "paket_sembako_mini",
-			NamaPaket:   "Paket Sembako Mini",
-			Deskripsi:   "Minyak goreng 1L dan gula pasir 1kg untuk kebutuhan harian.",
-			Tag:         "Hemat 10%",
-			Icon:        "🛒",
-			TotalHarga:  35000,
-			IsAvailable: true,
-			Items: []model.PaketItemDTO{
-				{BarangID: 3, NamaBarang: "Minyak Goreng 1L", Jumlah: 1, Qty: 1, HargaSatuan: 20000, Subtotal: 20000, StokTersedia: 10},
-				{BarangID: 4, NamaBarang: "Gula Pasir 1kg", Jumlah: 1, Qty: 1, HargaSatuan: 15000, Subtotal: 15000, StokTersedia: 10},
-			},
-		},
+func (s *AnggotaService) GetPaketBelanja(userID int) ([]model.PaketBelanjaDTO, *model.PaketBelanjaDTO, error) {
+	var anggotaID *int
+	if anggota, _, err := s.anggotaRepo.GetAnggotaByUserID(userID); err == nil && anggota != nil {
+		id := anggota.AnggotaID
+		anggotaID = &id
 	}
-	return pakets, nil
+	return s.anggotaRepo.GetPaketBelanja(anggotaID)
 }
 
 func (s *AnggotaService) CekKelayakanTarikTunai(userID int) (*model.KelayakanTarikTunaiDTO, error) {
 	anggota, _, err := s.anggotaRepo.GetAnggotaByUserID(userID)
 	if err != nil {
-		return nil, errors.New("Data anggota tidak ditemukan")
+		return nil, err
 	}
 	return s.anggotaRepo.CekKelayakanTarikTunai(anggota.AnggotaID)
 }
@@ -76,72 +66,58 @@ func (s *AnggotaService) CekKelayakanTarikTunai(userID int) (*model.KelayakanTar
 func (s *AnggotaService) SetujuiMasterConsent(userID int) (*model.MasterConsentDataDTO, error) {
 	anggota, _, err := s.anggotaRepo.GetAnggotaByUserID(userID)
 	if err != nil {
-		return nil, errors.New("Data anggota tidak ditemukan")
-	}
-	if err := s.anggotaRepo.SetujuiMasterConsent(anggota.AnggotaID); err != nil {
 		return nil, err
 	}
-	nowStr := "sekarang"
+	ts, err := s.anggotaRepo.SetujuiMasterConsent(anggota.AnggotaID)
+	if err != nil {
+		return nil, err
+	}
 	return &model.MasterConsentDataDTO{
 		HasMasterConsent:       true,
-		PersetujuanShuMasterAt: &nowStr,
+		PersetujuanShuMasterAt: &ts,
 	}, nil
 }
 
 func (s *AnggotaService) AjukanTarikTunai(userID int, req *model.AjukanTarikTunaiRequest) (*model.AjukanTarikDataDTO, error) {
-	anggota, _, err := s.anggotaRepo.GetAnggotaByUserID(userID)
-	if err != nil {
-		return nil, errors.New("Data anggota tidak ditemukan")
+	if req.Nominal < 1000 {
+		return nil, model.NewValidationError("Nominal penarikan minimal Rp 1.000.", "nominal", "Nominal penarikan minimal Rp 1.000.")
 	}
-
-	// Evaluasi kelayakan
-	kelayakan, err := s.anggotaRepo.CekKelayakanTarikTunai(anggota.AnggotaID)
+	if req.SumberDana != "shu" && req.SumberDana != "saldo" {
+		return nil, model.NewValidationError("Sumber dana harus 'shu' atau 'saldo'.", "sumber_dana", "Sumber dana harus 'shu' atau 'saldo'.")
+	}
+	anggota, _, err := s.anggotaRepo.GetAnggotaByUserID(userID)
 	if err != nil {
 		return nil, err
 	}
-
-	if !kelayakan.IsEligible {
-		msg := "Pengajuan penarikan belum memenuhi syarat:"
-		for _, r := range kelayakan.IneligibleReasons {
-			msg += " " + r
-		}
-		return nil, errors.New(msg)
-	}
-
-	if req.Nominal <= 0 {
-		return nil, errors.New("Nominal penarikan harus lebih dari 0")
-	}
-
-	if req.Nominal > kelayakan.FinalWithdrawalLimit {
-		return nil, fmt.Errorf("Nominal penarikan (Rp %.0f) melebihi batas maksimal penarikan SHU Rp %.0f", req.Nominal, kelayakan.FinalWithdrawalLimit)
-	}
-
-	return s.anggotaRepo.AjukanTarikTunai(anggota.AnggotaID, req.Nominal, req.SumberDana, req.TransaksiID, req.Keterangan)
+	return s.anggotaRepo.AjukanTarikTunai(anggota.AnggotaID, req)
 }
 
 func (s *AnggotaService) GetRiwayatTarikTunai(userID int) ([]model.TarikTunaiItemDTO, error) {
 	anggota, _, err := s.anggotaRepo.GetAnggotaByUserID(userID)
 	if err != nil {
-		return nil, errors.New("Data anggota tidak ditemukan")
+		return nil, err
 	}
 	return s.anggotaRepo.GetRiwayatTarikTunai(anggota.AnggotaID)
 }
 
 func (s *AnggotaService) SimpanTransaksi(userID int, req model.SimpanTransaksiRequest) (*model.SimpanTransaksiResponse, error) {
+	if len(req.Items) == 0 {
+		return nil, model.NewValidationError("Keranjang belanja tidak boleh kosong.", "items", "Keranjang belanja tidak boleh kosong.")
+	}
 	anggota, _, err := s.anggotaRepo.GetAnggotaByUserID(userID)
 	if err != nil {
-		return nil, errors.New("Data anggota tidak ditemukan")
+		return nil, err
 	}
 	return s.anggotaRepo.SimpanTransaksi(anggota.AnggotaID, req)
 }
 
 func (s *AnggotaService) BayarHutang(userID int, jumlah float64) (int, error) {
+	if jumlah < 1 {
+		return 0, model.NewValidationError("Nominal pembayaran hutang minimal Rp 1.", "jumlah", "Nominal pembayaran hutang minimal Rp 1.")
+	}
 	anggota, _, err := s.anggotaRepo.GetAnggotaByUserID(userID)
 	if err != nil {
-		return 0, errors.New("Data anggota tidak ditemukan")
-	}
-	if jumlah <= 0 {
-		return 0, errors.New("Jumlah pembayaran hutang harus lebih dari 0")
+		return 0, err
 	}
 	return s.anggotaRepo.BayarHutang(anggota.AnggotaID, jumlah)
 }
@@ -149,7 +125,26 @@ func (s *AnggotaService) BayarHutang(userID int, jumlah float64) (int, error) {
 func (s *AnggotaService) GetHistoriBayarHutang(userID int) ([]model.HistoriBayarHutangDTO, error) {
 	anggota, _, err := s.anggotaRepo.GetAnggotaByUserID(userID)
 	if err != nil {
-		return nil, errors.New("Data anggota tidak ditemukan")
+		return nil, err
 	}
 	return s.anggotaRepo.GetHistoriBayarHutang(anggota.AnggotaID)
 }
+
+func (s *AnggotaService) GetHistoriShu(userID int) (*model.HistoriShuDataDTO, error) {
+	anggota, _, err := s.anggotaRepo.GetAnggotaByUserID(userID)
+	if err != nil {
+		return nil, err
+	}
+	return s.anggotaRepo.GetHistoriShu(anggota.AnggotaID, anggota.Shu)
+}
+
+func (s *AnggotaService) GetKesehatanKeuangan(userID int) (*model.KesehatanKeuanganDTO, error) {
+	anggota, _, err := s.anggotaRepo.GetAnggotaByUserID(userID)
+	if err != nil {
+		return nil, err
+	}
+	return s.anggotaRepo.GetKesehatanKeuangan(anggota)
+}
+
+// Keep unused errors import guard clean
+var _ = errors.New

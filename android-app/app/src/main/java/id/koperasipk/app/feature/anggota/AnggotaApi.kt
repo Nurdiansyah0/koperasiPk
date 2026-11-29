@@ -43,4 +43,10 @@ interface AnggotaApi {
 
     @GET("anggota/riwayat-tarik-tunai")
     suspend fun getRiwayatTarikTunai(): RiwayatTarikTunaiResponse
+
+    @GET("anggota/histori-shu")
+    suspend fun getHistoriShu(): HistoriShuResponse
+
+    @GET("anggota/kesehatan-keuangan")
+    suspend fun getKesehatanKeuangan(): KesehatanKeuanganResponse
 }

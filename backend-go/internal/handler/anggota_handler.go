@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -17,15 +18,59 @@ func NewAnggotaHandler(anggotaSvc *service.AnggotaService) *AnggotaHandler {
 	return &AnggotaHandler{anggotaSvc: anggotaSvc}
 }
 
+// RegisterRoutes mounts all Anggota endpoints onto the protected router group.
+func (h *AnggotaHandler) RegisterRoutes(protected *gin.RouterGroup) {
+	protected.GET("/barang", h.GetBarang)
+
+	anggota := protected.Group("/anggota")
+	{
+		anggota.GET("/profil", h.GetProfil)
+		anggota.POST("/update-profile", h.UpdateProfile)
+		anggota.POST("/change-password", h.ChangePassword)
+		anggota.GET("/barang", h.GetBarang)
+		anggota.GET("/paket-belanja", h.GetPaketBelanja)
+		anggota.POST("/transaksi", h.SimpanTransaksi)
+		anggota.GET("/transaksi", h.GetHistoriTransaksi)
+		anggota.POST("/bayar-hutang", h.BayarHutang)
+		anggota.GET("/bayar-hutang", h.GetHistoriBayarHutang)
+		anggota.GET("/cek-kelayakan-tarik-tunai", h.CekKelayakanTarikTunai)
+		anggota.POST("/setujui-master-consent-shu", h.SetujuiMasterConsentShu)
+		anggota.POST("/ajukan-tarik-tunai", h.AjukanTarikTunai)
+		anggota.GET("/riwayat-tarik-tunai", h.GetRiwayatTarikTunai)
+		anggota.GET("/histori-shu", h.GetHistoriShu)
+		anggota.GET("/kesehatan-keuangan", h.GetKesehatanKeuangan)
+	}
+}
+
+func respondAppError(c *gin.Context, err error, defaultStatus int) {
+	var appErr *model.AppError
+	if errors.As(err, &appErr) {
+		if len(appErr.Errors) > 0 {
+			c.JSON(appErr.StatusCode, model.ValidationErrorResponse{
+				Success: false,
+				Message: appErr.Message,
+				Errors:  appErr.Errors,
+			})
+			return
+		}
+		c.JSON(appErr.StatusCode, model.BasicResponse{
+			Success: false,
+			Message: appErr.Message,
+		})
+		return
+	}
+	c.JSON(defaultStatus, model.BasicResponse{
+		Success: false,
+		Message: err.Error(),
+	})
+}
+
 // GET /anggota/profil
 func (h *AnggotaHandler) GetProfil(c *gin.Context) {
 	userID := c.GetInt("user_id")
 	profil, err := h.anggotaSvc.GetProfil(userID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.AnggotaProfilResponse{
-			Success: false,
-			Message: err.Error(),
-		})
+		respondAppError(c, err, http.StatusInternalServerError)
 		return
 	}
 
@@ -33,6 +78,54 @@ func (h *AnggotaHandler) GetProfil(c *gin.Context) {
 		Success: true,
 		Message: "Profil anggota berhasil dimuat",
 		User:    profil,
+	})
+}
+
+// POST /anggota/update-profile
+func (h *AnggotaHandler) UpdateProfile(c *gin.Context) {
+	var req model.UpdateProfileRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusUnprocessableEntity, model.ValidationErrorResponse{
+			Success: false,
+			Message: "Format data profil tidak valid",
+			Errors:  map[string][]string{"username": {"Username wajib diisi."}},
+		})
+		return
+	}
+
+	userID := c.GetInt("user_id")
+	if err := h.anggotaSvc.UpdateProfile(userID, req.Username); err != nil {
+		respondAppError(c, err, http.StatusInternalServerError)
+		return
+	}
+
+	c.JSON(http.StatusOK, model.BasicResponse{
+		Success: true,
+		Message: "Profil berhasil diupdate",
+	})
+}
+
+// POST /anggota/change-password
+func (h *AnggotaHandler) ChangePassword(c *gin.Context) {
+	var req model.AnggotaChangePasswordRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusUnprocessableEntity, model.ValidationErrorResponse{
+			Success: false,
+			Message: "Data perubahan password tidak valid",
+			Errors:  map[string][]string{"new_password": {"Password saat ini dan password baru wajib diisi."}},
+		})
+		return
+	}
+
+	userID := c.GetInt("user_id")
+	if err := h.anggotaSvc.ChangePassword(userID, req.CurrentPassword, req.NewPassword); err != nil {
+		respondAppError(c, err, http.StatusInternalServerError)
+		return
+	}
+
+	c.JSON(http.StatusOK, model.BasicResponse{
+		Success: true,
+		Message: "Password berhasil diubah",
 	})
 }
 
@@ -44,10 +137,7 @@ func (h *AnggotaHandler) GetHistoriTransaksi(c *gin.Context) {
 
 	paginator, err := h.anggotaSvc.GetHistoriTransaksi(userID, page, perPage)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.HistoriTransaksiResponse{
-			Success: false,
-			Message: err.Error(),
-		})
+		respondAppError(c, err, http.StatusInternalServerError)
 		return
 	}
 
@@ -62,10 +152,7 @@ func (h *AnggotaHandler) GetHistoriTransaksi(c *gin.Context) {
 func (h *AnggotaHandler) GetBarang(c *gin.Context) {
 	barang, err := h.anggotaSvc.GetBarang()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.AnggotaBarangResponse{
-			Success: false,
-			Message: err.Error(),
-		})
+		respondAppError(c, err, http.StatusInternalServerError)
 		return
 	}
 
@@ -78,19 +165,18 @@ func (h *AnggotaHandler) GetBarang(c *gin.Context) {
 
 // GET /anggota/paket-belanja
 func (h *AnggotaHandler) GetPaketBelanja(c *gin.Context) {
-	pakets, err := h.anggotaSvc.GetPaketBelanja()
+	userID := c.GetInt("user_id")
+	pakets, seringDibeli, err := h.anggotaSvc.GetPaketBelanja(userID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.PaketBelanjaResponse{
-			Success: false,
-			Message: err.Error(),
-		})
+		respondAppError(c, err, http.StatusInternalServerError)
 		return
 	}
 
 	c.JSON(http.StatusOK, model.PaketBelanjaResponse{
-		Success: true,
-		Message: "Paket belanja berhasil dimuat",
-		Data:    pakets,
+		Success:      true,
+		Message:      "Paket belanja berhasil dimuat",
+		Data:         pakets,
+		SeringDibeli: seringDibeli,
 	})
 }
 
@@ -99,10 +185,7 @@ func (h *AnggotaHandler) CekKelayakanTarikTunai(c *gin.Context) {
 	userID := c.GetInt("user_id")
 	kelayakan, err := h.anggotaSvc.CekKelayakanTarikTunai(userID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.KelayakanTarikTunaiResponse{
-			Success: false,
-			Message: err.Error(),
-		})
+		respondAppError(c, err, http.StatusInternalServerError)
 		return
 	}
 
@@ -118,16 +201,13 @@ func (h *AnggotaHandler) SetujuiMasterConsentShu(c *gin.Context) {
 	userID := c.GetInt("user_id")
 	data, err := h.anggotaSvc.SetujuiMasterConsent(userID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.MasterConsentResponse{
-			Success: false,
-			Message: err.Error(),
-		})
+		respondAppError(c, err, http.StatusInternalServerError)
 		return
 	}
 
 	c.JSON(http.StatusOK, model.MasterConsentResponse{
 		Success: true,
-		Message: "Persetujuan Master Consent SHU berhasil disimpan",
+		Message: "Persetujuan Sadar Penarikan SHU (Master Consent) berhasil disimpan.",
 		Data:    data,
 	})
 }
@@ -136,7 +216,7 @@ func (h *AnggotaHandler) SetujuiMasterConsentShu(c *gin.Context) {
 func (h *AnggotaHandler) AjukanTarikTunai(c *gin.Context) {
 	var req model.AjukanTarikTunaiRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.AjukanTarikTunaiResponse{
+		c.JSON(http.StatusUnprocessableEntity, model.ValidationErrorResponse{
 			Success: false,
 			Message: "Data pengajuan tidak valid: " + err.Error(),
 		})
@@ -146,10 +226,7 @@ func (h *AnggotaHandler) AjukanTarikTunai(c *gin.Context) {
 	userID := c.GetInt("user_id")
 	data, err := h.anggotaSvc.AjukanTarikTunai(userID, &req)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, model.AjukanTarikTunaiResponse{
-			Success: false,
-			Message: err.Error(),
-		})
+		respondAppError(c, err, http.StatusBadRequest)
 		return
 	}
 
@@ -165,10 +242,7 @@ func (h *AnggotaHandler) GetRiwayatTarikTunai(c *gin.Context) {
 	userID := c.GetInt("user_id")
 	data, err := h.anggotaSvc.GetRiwayatTarikTunai(userID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.RiwayatTarikTunaiResponse{
-			Success: false,
-			Message: err.Error(),
-		})
+		respondAppError(c, err, http.StatusInternalServerError)
 		return
 	}
 
@@ -183,7 +257,7 @@ func (h *AnggotaHandler) GetRiwayatTarikTunai(c *gin.Context) {
 func (h *AnggotaHandler) SimpanTransaksi(c *gin.Context) {
 	var req model.SimpanTransaksiRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.SimpanTransaksiResponse{
+		c.JSON(http.StatusUnprocessableEntity, model.ValidationErrorResponse{
 			Success: false,
 			Message: "Format data pemesanan tidak valid: " + err.Error(),
 		})
@@ -193,10 +267,7 @@ func (h *AnggotaHandler) SimpanTransaksi(c *gin.Context) {
 	userID := c.GetInt("user_id")
 	res, err := h.anggotaSvc.SimpanTransaksi(userID, req)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, model.SimpanTransaksiResponse{
-			Success: false,
-			Message: err.Error(),
-		})
+		respondAppError(c, err, http.StatusBadRequest)
 		return
 	}
 
@@ -207,7 +278,7 @@ func (h *AnggotaHandler) SimpanTransaksi(c *gin.Context) {
 func (h *AnggotaHandler) BayarHutang(c *gin.Context) {
 	var req model.BayarHutangRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, model.BayarHutangResponse{
+		c.JSON(http.StatusUnprocessableEntity, model.ValidationErrorResponse{
 			Success: false,
 			Message: "Nominal pembayaran tidak valid: " + err.Error(),
 		})
@@ -217,16 +288,13 @@ func (h *AnggotaHandler) BayarHutang(c *gin.Context) {
 	userID := c.GetInt("user_id")
 	pembayaranID, err := h.anggotaSvc.BayarHutang(userID, req.Jumlah)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, model.BayarHutangResponse{
-			Success: false,
-			Message: err.Error(),
-		})
+		respondAppError(c, err, http.StatusBadRequest)
 		return
 	}
 
 	c.JSON(http.StatusOK, model.BayarHutangResponse{
 		Success:      true,
-		Message:      "Pengajuan pembayaran hutang berhasil dibuat, silakan serahkan uang ke kasir.",
+		Message:      "Pengajuan pembayaran hutang berhasil dibuat, silakan bayar ke kasir.",
 		PembayaranID: &pembayaranID,
 	})
 }
@@ -236,16 +304,43 @@ func (h *AnggotaHandler) GetHistoriBayarHutang(c *gin.Context) {
 	userID := c.GetInt("user_id")
 	data, err := h.anggotaSvc.GetHistoriBayarHutang(userID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.HistoriBayarHutangResponse{
-			Success: false,
-			Message: err.Error(),
-		})
+		respondAppError(c, err, http.StatusInternalServerError)
 		return
 	}
 
 	c.JSON(http.StatusOK, model.HistoriBayarHutangResponse{
 		Success: true,
 		Message: "Riwayat pembayaran hutang berhasil dimuat",
+		Data:    data,
+	})
+}
+
+// GET /anggota/histori-shu
+func (h *AnggotaHandler) GetHistoriShu(c *gin.Context) {
+	userID := c.GetInt("user_id")
+	data, err := h.anggotaSvc.GetHistoriShu(userID)
+	if err != nil {
+		respondAppError(c, err, http.StatusInternalServerError)
+		return
+	}
+
+	c.JSON(http.StatusOK, model.HistoriShuResponse{
+		Success: true,
+		Data:    data,
+	})
+}
+
+// GET /anggota/kesehatan-keuangan
+func (h *AnggotaHandler) GetKesehatanKeuangan(c *gin.Context) {
+	userID := c.GetInt("user_id")
+	data, err := h.anggotaSvc.GetKesehatanKeuangan(userID)
+	if err != nil {
+		respondAppError(c, err, http.StatusInternalServerError)
+		return
+	}
+
+	c.JSON(http.StatusOK, model.KesehatanKeuanganResponse{
+		Success: true,
 		Data:    data,
 	})
 }

@@ -1,7 +1,16 @@
 package id.koperasipk.app.feature.akun
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,13 +33,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AlternateEmail
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Savings
+import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -63,7 +75,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -73,19 +88,19 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import java.io.ByteArrayOutputStream
 import id.koperasipk.app.AppContainer
-import id.koperasipk.app.core.common.CurrencyFormatter
 import id.koperasipk.app.core.datastore.UserSession
 import id.koperasipk.app.core.designsystem.BadgeVariant
 import id.koperasipk.app.core.designsystem.BrandEmerald
 import id.koperasipk.app.core.designsystem.BrandEmeraldDark
 import id.koperasipk.app.core.designsystem.BrandNavy
 import id.koperasipk.app.core.designsystem.ConfirmDialog
+import id.koperasipk.app.core.designsystem.KoperasiBottomSheet
 import id.koperasipk.app.core.designsystem.KoperasiPullToRefreshBox
 import id.koperasipk.app.core.designsystem.KoperasiTopBar
 import id.koperasipk.app.core.designsystem.LoadingState
 import id.koperasipk.app.core.designsystem.SectionHeader
-import id.koperasipk.app.core.designsystem.StatCard
 import id.koperasipk.app.core.designsystem.StatusBadge
 import id.koperasipk.app.core.designsystem.statusBadgeVariant
 
@@ -95,8 +110,8 @@ fun AkunSayaScreen(
     container: AppContainer,
     session: UserSession,
     onLogout: () -> Unit,
-    onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
 ) {
     val viewModel: AkunSayaViewModel = viewModel(
         key = "akun_${session.userId}_${session.username}",
@@ -105,12 +120,29 @@ fun AkunSayaScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val focusManager = LocalFocusManager.current
+    val context = LocalContext.current
     var showPasswords by remember { mutableStateOf(false) }
+    var showPasswordSheet by remember { mutableStateOf(false) }
+    var showContactSheet by remember { mutableStateOf(false) }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            encodeUriToBase64(context, uri)?.let { base64 ->
+                viewModel.onEvent(AkunSayaEvent.UploadFotoProfil(base64))
+            }
+        }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.effects.collect { effect ->
             when (effect) {
-                is AkunSayaEffect.ShowMessage -> snackbarHostState.showSnackbar(effect.message)
+                is AkunSayaEffect.ShowMessage -> {
+                    showPasswordSheet = false
+                    showContactSheet = false
+                    snackbarHostState.showSnackbar(effect.message)
+                }
             }
         }
     }
@@ -128,13 +160,257 @@ fun AkunSayaScreen(
         onDismiss = { viewModel.onEvent(AkunSayaEvent.DismissLogoutDialog) },
     )
 
+    if (showContactSheet) {
+        KoperasiBottomSheet(
+            onDismissRequest = {
+                if (!state.isSavingContact) showContactSheet = false
+            },
+            title = "Ubah Email & No. WhatsApp",
+            subtitle = "Perbarui kontak aktif Anda",
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (state.contactError != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.errorContainer)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ErrorOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = state.contactError.orEmpty(),
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = state.email,
+                    onValueChange = { viewModel.onEvent(AkunSayaEvent.EmailChanged(it)) },
+                    label = { Text("Email") },
+                    leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
+                    singleLine = true,
+                    enabled = !state.isSavingContact,
+                    shape = RoundedCornerShape(14.dp),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                        imeAction = ImeAction.Next,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                OutlinedTextField(
+                    value = state.noWhatsapp,
+                    onValueChange = { viewModel.onEvent(AkunSayaEvent.NoWhatsappChanged(it)) },
+                    label = { Text("No. WhatsApp") },
+                    leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null) },
+                    singleLine = true,
+                    enabled = !state.isSavingContact,
+                    shape = RoundedCornerShape(14.dp),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Phone,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            focusManager.clearFocus()
+                            viewModel.onEvent(AkunSayaEvent.SubmitUpdateContact)
+                        }
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Button(
+                    onClick = {
+                        focusManager.clearFocus()
+                        viewModel.onEvent(AkunSayaEvent.SubmitUpdateContact)
+                    },
+                    enabled = !state.isSavingContact,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                ) {
+                    if (state.isSavingContact) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.5.dp,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    } else {
+                        Text(
+                            text = "Simpan Data Kontak",
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showPasswordSheet) {
+        KoperasiBottomSheet(
+            onDismissRequest = {
+                if (!state.isSavingPassword) showPasswordSheet = false
+            },
+            title = "Ubah Password",
+            subtitle = "Gunakan minimal 6 karakter untuk keamanan akun",
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (state.passwordError != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.errorContainer)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ErrorOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = state.passwordError.orEmpty(),
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+
+                val visualTransform = if (showPasswords) {
+                    VisualTransformation.None
+                } else {
+                    PasswordVisualTransformation()
+                }
+
+                OutlinedTextField(
+                    value = state.currentPassword,
+                    onValueChange = { viewModel.onEvent(AkunSayaEvent.CurrentPasswordChanged(it)) },
+                    label = { Text("Password Saat Ini") },
+                    leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
+                    trailingIcon = {
+                        IconButton(onClick = { showPasswords = !showPasswords }) {
+                            Icon(
+                                imageVector = if (showPasswords) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = if (showPasswords) "Sembunyikan" else "Tampilkan",
+                            )
+                        }
+                    },
+                    visualTransformation = visualTransform,
+                    singleLine = true,
+                    enabled = !state.isSavingPassword,
+                    shape = RoundedCornerShape(14.dp),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Next,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                OutlinedTextField(
+                    value = state.newPassword,
+                    onValueChange = { viewModel.onEvent(AkunSayaEvent.NewPasswordChanged(it)) },
+                    label = { Text("Password Baru (min. 6 karakter)") },
+                    leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
+                    visualTransformation = visualTransform,
+                    singleLine = true,
+                    enabled = !state.isSavingPassword,
+                    shape = RoundedCornerShape(14.dp),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Next,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                OutlinedTextField(
+                    value = state.confirmPassword,
+                    onValueChange = { viewModel.onEvent(AkunSayaEvent.ConfirmPasswordChanged(it)) },
+                    label = { Text("Konfirmasi Password Baru") },
+                    leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
+                    visualTransformation = visualTransform,
+                    singleLine = true,
+                    enabled = !state.isSavingPassword,
+                    shape = RoundedCornerShape(14.dp),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            focusManager.clearFocus()
+                            viewModel.onEvent(AkunSayaEvent.SubmitChangePassword)
+                        }
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Button(
+                    onClick = {
+                        focusManager.clearFocus()
+                        viewModel.onEvent(AkunSayaEvent.SubmitChangePassword)
+                    },
+                    enabled = !state.isSavingPassword,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                ) {
+                    if (state.isSavingPassword) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.5.dp,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    } else {
+                        Text(
+                            text = "Simpan Password Baru",
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             KoperasiTopBar(
                 title = "Akun Saya",
-                subtitle = "Profil & Keamanan Akun",
                 onBack = onBack,
             )
         },
@@ -163,77 +439,118 @@ fun AkunSayaScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                // Header Profil ala Mobbin Fintech
+                // Header Profil Compact Horizontal
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
                 ) {
-                    Column(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 22.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         val initial = state.displayName.firstOrNull()?.uppercaseChar()?.toString() ?: "K"
-                        Surface(
-                            shape = CircleShape,
-                            border = BorderStroke(2.dp, BrandEmerald.copy(alpha = 0.35f)),
-                            modifier = Modifier.size(84.dp),
+                        val profileBitmap = remember(state.fotoProfil) {
+                            decodeBase64ToBitmap(state.fotoProfil)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(62.dp)
+                                .clickable {
+                                    photoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(4.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(BrandNavy, BrandEmeraldDark),
-                                        )
-                                    ),
-                                contentAlignment = Alignment.Center,
+                            Surface(
+                                shape = CircleShape,
+                                border = BorderStroke(2.dp, BrandEmerald.copy(alpha = 0.35f)),
+                                modifier = Modifier.size(58.dp),
                             ) {
-                                Text(
-                                    text = initial,
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.ExtraBold,
-                                )
+                                if (profileBitmap != null) {
+                                    Image(
+                                        bitmap = profileBitmap.asImageBitmap(),
+                                        contentDescription = "Foto Profil",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(2.dp)
+                                            .clip(CircleShape),
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(3.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                Brush.linearGradient(
+                                                    listOf(BrandNavy, BrandEmeraldDark),
+                                                )
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = initial,
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                    }
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .size(22.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CameraAlt,
+                                        contentDescription = "Ubah Foto",
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                }
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        Text(
-                            text = state.displayName.ifBlank { state.username },
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        if (state.username.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "@${state.username}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            val roles = state.activeRoles.ifEmpty {
-                                listOfNotNull(state.role.takeIf { it.isNotBlank() })
-                            }
-                            roles.forEach { roleName ->
-                                StatusBadge(
-                                    text = roleName.replaceFirstChar { it.uppercase() },
-                                    variant = statusBadgeVariant(roleName),
+                            Text(
+                                text = state.displayName.ifBlank { state.username },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            if (state.username.isNotBlank()) {
+                                Text(
+                                    text = "@${state.username}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                val roles = state.activeRoles.ifEmpty {
+                                    listOfNotNull(state.role.takeIf { it.isNotBlank() })
+                                }
+                                roles.forEach { roleName ->
+                                    StatusBadge(
+                                        text = roleName.replaceFirstChar { it.uppercase() },
+                                        variant = statusBadgeVariant(roleName),
+                                    )
+                                }
                             }
                         }
                     }
@@ -272,38 +589,7 @@ fun AkunSayaScreen(
                     }
                 }
 
-                // Ringkasan saldo jika user terhubung dengan data anggota
                 val userDto = state.user
-                if (userDto?.anggotaId != null) {
-                    SectionHeader(title = "Ringkasan Rekening")
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        StatCard(
-                            title = "Saldo E-Wallet",
-                            value = CurrencyFormatter.format(userDto.saldo),
-                            icon = Icons.Rounded.AccountBalanceWallet,
-                            accentColor = BrandEmeraldDark,
-                            modifier = Modifier.weight(1f),
-                        )
-                        StatCard(
-                            title = "Saldo SHU",
-                            value = CurrencyFormatter.format(userDto.shu),
-                            icon = Icons.Rounded.Savings,
-                            accentColor = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    if (userDto.hutang > 0.0) {
-                        StatCard(
-                            title = "Sisa Hutang Koperasi",
-                            value = CurrencyFormatter.format(userDto.hutang),
-                            accentColor = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
 
                 // Grouped inset settings section: Informasi Akun
                 SectionHeader(title = "Informasi Akun")
@@ -342,186 +628,91 @@ fun AkunSayaScreen(
                                 value = "#$anggotaId",
                             )
                         }
-                    }
-                }
-
-                // Form Ubah Password
-                SectionHeader(title = "Keamanan Kata Sandi")
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Key,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            Text(
-                                text = "Ubah Password",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Spacer(modifier = Modifier.weight(1f))
-                            StatusBadge(text = "Keamanan", variant = BadgeVariant.INFO)
-                        }
-
                         HorizontalDivider(
                             thickness = 0.75.dp,
                             color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                            modifier = Modifier.padding(horizontal = 16.dp),
                         )
-
-                        if (state.passwordError != null) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.errorContainer)
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ErrorOutline,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = state.passwordError.orEmpty(),
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                        }
-
-                        val visualTransform = if (showPasswords) {
-                            VisualTransformation.None
-                        } else {
-                            PasswordVisualTransformation()
-                        }
-
-                        OutlinedTextField(
-                            value = state.currentPassword,
-                            onValueChange = {
-                                viewModel.onEvent(AkunSayaEvent.CurrentPasswordChanged(it))
-                            },
-                            label = { Text("Password Saat Ini") },
-                            leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
-                            trailingIcon = {
-                                IconButton(onClick = { showPasswords = !showPasswords }) {
-                                    Icon(
-                                        imageVector = if (showPasswords) {
-                                            Icons.Rounded.VisibilityOff
-                                        } else {
-                                            Icons.Rounded.Visibility
-                                        },
-                                        contentDescription = if (showPasswords) "Sembunyikan" else "Tampilkan",
-                                    )
-                                }
-                            },
-                            visualTransformation = visualTransform,
-                            singleLine = true,
-                            enabled = !state.isSavingPassword,
-                            shape = RoundedCornerShape(14.dp),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Password,
-                                imeAction = ImeAction.Next,
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onNext = { focusManager.moveFocus(FocusDirection.Down) }
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
+                        AccountInfoRow(
+                            icon = Icons.Rounded.Email,
+                            label = "Email",
+                            value = state.email.ifBlank { "Belum diisi" },
                         )
-
-                        OutlinedTextField(
-                            value = state.newPassword,
-                            onValueChange = {
-                                viewModel.onEvent(AkunSayaEvent.NewPasswordChanged(it))
-                            },
-                            label = { Text("Password Baru (min. 6 karakter)") },
-                            leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
-                            visualTransformation = visualTransform,
-                            singleLine = true,
-                            enabled = !state.isSavingPassword,
-                            shape = RoundedCornerShape(14.dp),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Password,
-                                imeAction = ImeAction.Next,
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onNext = { focusManager.moveFocus(FocusDirection.Down) }
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
+                        HorizontalDivider(
+                            thickness = 0.75.dp,
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                            modifier = Modifier.padding(horizontal = 16.dp),
                         )
-
-                        OutlinedTextField(
-                            value = state.confirmPassword,
-                            onValueChange = {
-                                viewModel.onEvent(AkunSayaEvent.ConfirmPasswordChanged(it))
-                            },
-                            label = { Text("Konfirmasi Password Baru") },
-                            leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
-                            visualTransformation = visualTransform,
-                            singleLine = true,
-                            enabled = !state.isSavingPassword,
-                            shape = RoundedCornerShape(14.dp),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Password,
-                                imeAction = ImeAction.Done,
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onDone = {
-                                    focusManager.clearFocus()
-                                    viewModel.onEvent(AkunSayaEvent.SubmitChangePassword)
-                                }
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
+                        AccountInfoRow(
+                            icon = Icons.Rounded.Phone,
+                            label = "No. WhatsApp",
+                            value = state.noWhatsapp.ifBlank { "Belum diisi" },
                         )
-
-                        Button(
-                            onClick = {
-                                focusManager.clearFocus()
-                                viewModel.onEvent(AkunSayaEvent.SubmitChangePassword)
-                            },
-                            enabled = !state.isSavingPassword,
-                            shape = RoundedCornerShape(14.dp),
+                        HorizontalDivider(
+                            thickness = 0.75.dp,
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(50.dp),
+                                .clickable { showContactSheet = true }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            if (state.isSavingPassword) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.5.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                )
-                            } else {
-                                Text(
-                                    text = "Simpan Password Baru",
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = "Ubah Email & No. WhatsApp",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        HorizontalDivider(
+                            thickness = 0.75.dp,
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showPasswordSheet = true }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Key,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = "Ubah Password",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                     }
                 }
@@ -593,4 +784,36 @@ private fun AccountInfoRow(
             color = MaterialTheme.colorScheme.onSurface,
         )
     }
+}
+
+private fun encodeUriToBase64(context: android.content.Context, uri: Uri): String? {
+    return runCatching {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            val original = BitmapFactory.decodeStream(stream) ?: return null
+            val maxDim = 256
+            val scale = minOf(maxDim.toFloat() / original.width, maxDim.toFloat() / original.height, 1f)
+            val scaled = if (scale < 1f) {
+                Bitmap.createScaledBitmap(
+                    original,
+                    (original.width * scale).toInt().coerceAtLeast(1),
+                    (original.height * scale).toInt().coerceAtLeast(1),
+                    true,
+                )
+            } else {
+                original
+            }
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 75, out)
+            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        }
+    }.getOrNull()
+}
+
+private fun decodeBase64ToBitmap(base64: String?): Bitmap? {
+    if (base64.isNullOrBlank()) return null
+    return runCatching {
+        val clean = base64.substringAfter("base64,", base64)
+        val bytes = Base64.decode(clean, Base64.DEFAULT)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    }.getOrNull()
 }

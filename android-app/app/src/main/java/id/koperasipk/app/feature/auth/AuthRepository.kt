@@ -9,6 +9,7 @@ import id.koperasipk.app.core.network.KoperasiApi
 import id.koperasipk.app.core.network.LoginRequest
 import id.koperasipk.app.core.network.NetworkModule
 import id.koperasipk.app.core.network.ResetPasswordRequest
+import id.koperasipk.app.core.network.UpdateContactRequest
 import id.koperasipk.app.core.network.UserDto
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
@@ -121,6 +122,36 @@ class AuthRepository(
                     )
                 } else {
                     ApiResult.Success(body.message.ifBlank { "Password berhasil diperbarui!" })
+                }
+            }
+        }
+    }
+
+    suspend fun updateContact(
+        email: String,
+        noWhatsapp: String,
+        fotoProfil: String? = null,
+    ): ApiResult<UserDto> {
+        return when (
+            val result = safeApiCall(json) {
+                api.updateContact(
+                    UpdateContactRequest(
+                        email = email.trim(),
+                        noWhatsapp = noWhatsapp.trim(),
+                        fotoProfil = fotoProfil,
+                    )
+                )
+            }
+        ) {
+            is ApiResult.Error -> result
+            is ApiResult.Success -> {
+                val body = result.data
+                if (!body.success || body.user == null) {
+                    ApiResult.Error(
+                        body.message.ifBlank { "Gagal memperbarui data profil." },
+                    )
+                } else {
+                    ApiResult.Success(body.user)
                 }
             }
         }

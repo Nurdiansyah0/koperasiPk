@@ -1,5 +1,35 @@
 package model
 
+// ValidationErrorResponse matches Laravel 422 validation error format.
+type ValidationErrorResponse struct {
+	Success bool                `json:"success"`
+	Message string              `json:"message"`
+	Errors  map[string][]string `json:"errors,omitempty"`
+}
+
+// AppError represents a domain/HTTP error with status code and optional validation field errors.
+type AppError struct {
+	StatusCode int
+	Message    string
+	Errors     map[string][]string
+}
+
+func (e *AppError) Error() string {
+	return e.Message
+}
+
+func NewAppError(status int, message string) *AppError {
+	return &AppError{StatusCode: status, Message: message}
+}
+
+func NewValidationError(message string, field string, fieldMsg string) *AppError {
+	return &AppError{
+		StatusCode: 422,
+		Message:    message,
+		Errors:     map[string][]string{field: {fieldMsg}},
+	}
+}
+
 // Profil Anggota DTO
 type ProfilAnggotaDTO struct {
 	AnggotaID       int     `json:"anggota_id"`
@@ -9,6 +39,7 @@ type ProfilAnggotaDTO struct {
 	Saldo           float64 `json:"saldo"`
 	Hutang          float64 `json:"hutang"`
 	Shu             float64 `json:"shu"`
+	ShuBulanIni     float64 `json:"shu_bulan_ini"`
 	SimpananPokok   float64 `json:"simpanan_pokok"`
 	AllowanceHutang float64 `json:"allowance_hutang"`
 	LimitHutang     float64 `json:"limit_hutang"`
@@ -22,14 +53,24 @@ type AnggotaProfilResponse struct {
 	User    *ProfilAnggotaDTO `json:"user,omitempty"`
 }
 
+type UpdateProfileRequest struct {
+	Username string `json:"username"`
+}
+
+type AnggotaChangePasswordRequest struct {
+	CurrentPassword string `json:"current_password"`
+	NewPassword     string `json:"new_password"`
+}
+
 // Transaksi Anggota DTO
 type TransaksiDetailItemDTO struct {
-	TransaksiDetailID int     `json:"transaksi_detail_id"`
+	TransaksiDetailID *int    `json:"transaksi_detail_id"`
 	BarangID          int     `json:"barang_id"`
 	NamaBarang        string  `json:"nama_barang"`
 	Jumlah            int     `json:"jumlah"`
 	HargaSatuan       float64 `json:"harga_satuan"`
 	Subtotal          float64 `json:"subtotal"`
+	Keuntungan        float64 `json:"keuntungan"`
 }
 
 type TransaksiAnggotaDTO struct {
@@ -62,17 +103,17 @@ type HistoriTransaksiResponse struct {
 
 // Barang Anggota DTO
 type BarangAnggotaDTO struct {
-	BarangID              int      `json:"barang_id"`
-	NamaBarang            string   `json:"nama_barang"`
-	Stok                  int      `json:"stok"`
-	HargaJual             float64  `json:"harga_jual"`
-	Harga                 *float64 `json:"harga,omitempty"`
-	Satuan                *string  `json:"satuan,omitempty"`
-	Kategori              *string  `json:"kategori,omitempty"`
-	HariKadaluarsaToko    *int     `json:"hari_kadaluarsa_toko,omitempty"`
-	StatusKadaluarsaToko  *string  `json:"status_kadaluarsa_toko,omitempty"`
-	HariKadaluarsaGudang  *int     `json:"hari_kadaluarsa_gudang,omitempty"`
-	StatusKadaluarsaGudang *string `json:"status_kadaluarsa_gudang,omitempty"`
+	BarangID               int      `json:"barang_id"`
+	NamaBarang             string   `json:"nama_barang"`
+	Stok                   int      `json:"stok"`
+	HargaJual              float64  `json:"harga_jual"`
+	Harga                  *float64 `json:"harga,omitempty"`
+	Satuan                 *string  `json:"satuan,omitempty"`
+	Kategori               *string  `json:"kategori,omitempty"`
+	HariKadaluarsaToko     *int     `json:"hari_kadaluarsa_toko"`
+	StatusKadaluarsaToko   *string  `json:"status_kadaluarsa_toko"`
+	HariKadaluarsaGudang   *int     `json:"hari_kadaluarsa_gudang"`
+	StatusKadaluarsaGudang *string  `json:"status_kadaluarsa_gudang"`
 }
 
 type AnggotaBarangResponse struct {
@@ -84,13 +125,13 @@ type AnggotaBarangResponse struct {
 
 // Paket Belanja DTO
 type PaketItemDTO struct {
-	BarangID      int     `json:"barang_id"`
-	NamaBarang    string  `json:"nama_barang"`
-	Jumlah        int     `json:"jumlah"`
-	Qty           int     `json:"qty"`
-	HargaSatuan   float64 `json:"harga_satuan"`
-	Subtotal      float64 `json:"subtotal"`
-	StokTersedia  int     `json:"stok_tersedia"`
+	BarangID     int     `json:"barang_id"`
+	NamaBarang   string  `json:"nama_barang"`
+	Jumlah       int     `json:"jumlah"`
+	Qty          int     `json:"qty"`
+	HargaSatuan  float64 `json:"harga_satuan"`
+	Subtotal     float64 `json:"subtotal"`
+	StokTersedia int     `json:"stok_tersedia"`
 }
 
 type PaketBelanjaDTO struct {
@@ -113,30 +154,42 @@ type PaketBelanjaResponse struct {
 	AiRecommendation *PaketBelanjaDTO  `json:"ai_recommendation,omitempty"`
 }
 
-// Kelayakan Tarik Tunai DTO
+// Kelayakan Tarik Tunai DTO (100% parity with AnggotaController & AnggotaDto.kt)
+type TransaksiValidHariIniDTO struct {
+	TransaksiID      int     `json:"transaksi_id"`
+	TotalHarga       float64 `json:"total_harga"`
+	MetodePembayaran *string `json:"metode_pembayaran,omitempty"`
+	CreatedAt        *string `json:"created_at,omitempty"`
+}
+
 type KelayakanTarikTunaiResponse struct {
-	Success bool                       `json:"success"`
-	Message string                     `json:"message"`
-	Error   *string                    `json:"error,omitempty"`
-	Data    *KelayakanTarikTunaiDTO    `json:"data,omitempty"`
+	Success bool                    `json:"success"`
+	Message string                  `json:"message"`
+	Error   *string                 `json:"error,omitempty"`
+	Data    *KelayakanTarikTunaiDTO `json:"data,omitempty"`
 }
 
 type KelayakanTarikTunaiDTO struct {
-	HasMasterConsent     bool                    `json:"has_master_consent"`
-	HasValidPurchaseToday bool                   `json:"has_valid_purchase_today"`
-	MinPurchaseThreshold float64                 `json:"min_purchase_threshold"`
-	BelanjaHariIni       float64                 `json:"belanja_hari_ini"`
-	HasActiveLoan        bool                    `json:"has_active_loan"`
-	HutangAktif          float64                 `json:"hutang_aktif"`
-	EligibleShu          float64                 `json:"eligible_shu"`
-	RawWithdrawalLimit   float64                 `json:"raw_withdrawal_limit"`
-	PreRoundLimit        float64                 `json:"pre_round_limit"`
-	FinalWithdrawalLimit float64                 `json:"final_withdrawal_limit"`
-	MaxKuotaTarikTunai   float64                 `json:"max_kuota_tarik_tunai"`
-	MaxShuWithdrawal     float64                 `json:"max_shu_withdrawal"`
-	IsEligible           bool                    `json:"is_eligible"`
-	IneligibleReasons    []string                `json:"ineligible_reasons"`
-	PendingTicket        *PendingTarikTicketDTO  `json:"pending_ticket,omitempty"`
+	AnggotaID              int                        `json:"anggota_id"`
+	NamaLengkap            *string                    `json:"nama_lengkap"`
+	SaldoShu               float64                    `json:"saldo_shu"`
+	SaldoEwallet           float64                    `json:"saldo_ewallet"`
+	Hutang                 float64                    `json:"hutang"`
+	HasDebt                bool                       `json:"has_debt"`
+	HasMasterConsent       bool                       `json:"has_master_consent"`
+	MasterConsentAt        *string                    `json:"master_consent_at"`
+	TotalBelanjaHariIni    float64                    `json:"total_belanja_hari_ini"`
+	HasQualifyingPurchase  bool                       `json:"has_qualifying_purchase"`
+	TransaksiValidHariIni  []TransaksiValidHariIniDTO `json:"transaksi_valid_hari_ini"`
+	EligibleShu            float64                    `json:"eligible_shu"`
+	RawWithdrawalLimit     float64                    `json:"raw_withdrawal_limit"`
+	PreRoundLimit          float64                    `json:"pre_round_limit"`
+	FinalWithdrawalLimit   float64                    `json:"final_withdrawal_limit"`
+	MaxKuotaTarikTunai     float64                    `json:"max_kuota_tarik_tunai"`
+	MaxShuWithdrawal       float64                    `json:"max_shu_withdrawal"`
+	IsEligible             bool                       `json:"is_eligible"`
+	IneligibleReasons      []string                   `json:"ineligible_reasons"`
+	PendingTicket          *PendingTarikTicketDTO     `json:"pending_ticket"`
 }
 
 type PendingTarikTicketDTO struct {
@@ -161,18 +214,18 @@ type MasterConsentDataDTO struct {
 
 // Tarik Tunai DTO
 type TarikTunaiItemDTO struct {
-	TarikID        int      `json:"tarik_id"`
-	KodePenarikan  *string  `json:"kode_penarikan,omitempty"`
-	Status         string   `json:"status"`
-	Nominal        float64  `json:"nominal"`
-	SumberDana     string   `json:"sumber_dana"`
-	TransaksiID    *int     `json:"transaksi_id,omitempty"`
-	BelanjaNominal float64  `json:"belanja_nominal"`
-	AlasanTolak    *string  `json:"alasan_tolak,omitempty"`
-	ApprovedAt     *string  `json:"approved_at,omitempty"`
-	Keterangan     *string  `json:"keterangan,omitempty"`
-	KasirName      *string  `json:"kasir_name,omitempty"`
-	CreatedAt      *string  `json:"created_at,omitempty"`
+	TarikID        int     `json:"tarik_id"`
+	KodePenarikan  *string `json:"kode_penarikan,omitempty"`
+	Status         string  `json:"status"`
+	Nominal        float64 `json:"nominal"`
+	SumberDana     string  `json:"sumber_dana"`
+	TransaksiID    *int    `json:"transaksi_id,omitempty"`
+	BelanjaNominal float64 `json:"belanja_nominal"`
+	AlasanTolak    *string `json:"alasan_tolak,omitempty"`
+	ApprovedAt     *string `json:"approved_at,omitempty"`
+	Keterangan     *string `json:"keterangan,omitempty"`
+	KasirName      *string `json:"kasir_name,omitempty"`
+	CreatedAt      *string `json:"created_at,omitempty"`
 }
 
 type RiwayatTarikTunaiResponse struct {
@@ -183,18 +236,18 @@ type RiwayatTarikTunaiResponse struct {
 }
 
 type AjukanTarikTunaiRequest struct {
-	Nominal        float64 `json:"nominal" binding:"required"`
-	SumberDana     string  `json:"sumber_dana" binding:"required"`
+	Nominal        float64 `json:"nominal"`
+	SumberDana     string  `json:"sumber_dana"`
 	PersetujuanShu *bool   `json:"persetujuan_shu,omitempty"`
 	TransaksiID    *int    `json:"transaksi_id,omitempty"`
 	Keterangan     *string `json:"keterangan,omitempty"`
 }
 
 type AjukanTarikTunaiResponse struct {
-	Success bool                  `json:"success"`
-	Message string                `json:"message"`
-	Error   *string               `json:"error,omitempty"`
-	Data    *AjukanTarikDataDTO   `json:"data,omitempty"`
+	Success bool                `json:"success"`
+	Message string              `json:"message"`
+	Error   *string             `json:"error,omitempty"`
+	Data    *AjukanTarikDataDTO `json:"data,omitempty"`
 }
 
 type AjukanTarikDataDTO struct {
@@ -245,7 +298,7 @@ type SimpanTransaksiResponse struct {
 // ─── Bayar Hutang Anggota ───────────────────────────────────────────────────
 
 type BayarHutangRequest struct {
-	Jumlah float64 `json:"jumlah" binding:"required,min=1"`
+	Jumlah float64 `json:"jumlah"`
 }
 
 type BayarHutangResponse struct {
@@ -272,4 +325,69 @@ type HistoriBayarHutangResponse struct {
 	Message string                  `json:"message"`
 	Error   *string                 `json:"error,omitempty"`
 	Data    []HistoriBayarHutangDTO `json:"data"`
+}
+
+// Histori Penambahan SHU DTO
+type HistoriShuItemDTO struct {
+	ShuID      int     `json:"shu_id"`
+	Nominal    float64 `json:"nominal"`
+	Tahun      int     `json:"tahun"`
+	Keterangan string  `json:"keterangan"`
+	CreatedAt  *string `json:"created_at,omitempty"`
+}
+
+type HistoriShuMonthlyDTO struct {
+	Bulan   string  `json:"bulan"`
+	Nominal float64 `json:"nominal"`
+}
+
+type HistoriShuDataDTO struct {
+	TotalShu             float64                `json:"total_shu"`
+	ShuBulanIni          float64                `json:"shu_bulan_ini"`
+	TotalBelanjaBulanIni float64                `json:"total_belanja_bulan_ini"`
+	BulanBerjalan        string                 `json:"bulan_berjalan"`
+	MonthlyStats         []HistoriShuMonthlyDTO `json:"monthly_stats"`
+	Items                []HistoriShuItemDTO    `json:"items"`
+}
+
+type HistoriShuResponse struct {
+	Success bool               `json:"success"`
+	Message string             `json:"message,omitempty"`
+	Error   *string            `json:"error,omitempty"`
+	Data    *HistoriShuDataDTO `json:"data,omitempty"`
+}
+
+// Kesehatan Perilaku Keuangan Anggota DTO
+type PaymentMethodBreakdownDTO struct {
+	Metode          string  `json:"metode"`
+	Label           string  `json:"label"`
+	JumlahTransaksi int     `json:"jumlah_transaksi"`
+	TotalNominal    float64 `json:"total_nominal"`
+	Persentase      float64 `json:"persentase"`
+}
+
+type MonthlyBelanjaStatDTO struct {
+	Bulan           string  `json:"bulan"`
+	TotalBelanja    float64 `json:"total_belanja"`
+	TotalBayarHutang float64 `json:"total_bayar_hutang"`
+}
+
+type KesehatanKeuanganDTO struct {
+	Skor                    int                         `json:"skor"`
+	Predikat                string                      `json:"predikat"`
+	RasioNonHutangPersen    float64                     `json:"rasio_non_hutang_persen"`
+	RataIntervalBayarHari   float64                     `json:"rata_interval_bayar_hari"`
+	TotalTransaksiPending   int                         `json:"total_transaksi_pending"`
+	NominalTransaksiPending float64                     `json:"nominal_transaksi_pending"`
+	UtilisasiLimitPersen    float64                     `json:"utilisasi_limit_persen"`
+	Rekomendasi             string                      `json:"rekomendasi"`
+	MetodeBreakdown         []PaymentMethodBreakdownDTO `json:"metode_breakdown"`
+	MonthlyStats            []MonthlyBelanjaStatDTO     `json:"monthly_stats"`
+}
+
+type KesehatanKeuanganResponse struct {
+	Success bool                  `json:"success"`
+	Message string                `json:"message,omitempty"`
+	Error   *string               `json:"error,omitempty"`
+	Data    *KesehatanKeuanganDTO `json:"data,omitempty"`
 }

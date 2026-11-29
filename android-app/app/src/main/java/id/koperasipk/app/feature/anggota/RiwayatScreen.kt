@@ -1,21 +1,21 @@
 package id.koperasipk.app.feature.anggota
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.koperasipk.app.core.common.CurrencyFormatter
@@ -45,7 +46,6 @@ import id.koperasipk.app.core.designsystem.KoperasiTopBar
 import id.koperasipk.app.core.designsystem.LoadingState
 import id.koperasipk.app.core.designsystem.PullToRefreshList
 import id.koperasipk.app.core.designsystem.StatusBadge
-import id.koperasipk.app.core.designsystem.TransactionRowCard
 import id.koperasipk.app.core.designsystem.statusBadgeVariant
 
 @Composable
@@ -90,7 +90,6 @@ fun RiwayatScreen(
         topBar = {
             KoperasiTopBar(
                 title = "Riwayat Transaksi",
-                subtitle = "Daftar pembelian di Koperasi PKPPK BTH",
             )
         },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
@@ -118,7 +117,7 @@ fun RiwayatScreen(
                     EmptyState(
                         title = "Belum ada histori transaksi",
                         description = "Riwayat pesanan belanja Anda akan tampil di sini.",
-                        icon = Icons.Rounded.ReceiptLong,
+                        icon = Icons.AutoMirrored.Rounded.ReceiptLong,
                         actionLabel = "Muat Ulang",
                         onAction = { viewModel.onEvent(RiwayatEvent.Refresh) },
                     )
@@ -134,9 +133,10 @@ fun RiwayatScreen(
                         options = RiwayatUiState.filterOptions,
                         selected = state.selectedFilter,
                         onSelect = { viewModel.onEvent(RiwayatEvent.FilterSelected(it)) },
+                        contentPadding = PaddingValues(horizontal = 16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .padding(vertical = 8.dp),
                     )
 
                     if (state.filteredTransactions.isEmpty()) {
@@ -148,28 +148,74 @@ fun RiwayatScreen(
                             EmptyState(
                                 title = "Tidak ada transaksi",
                                 description = "Tidak ditemukan transaksi untuk filter '${state.selectedFilter}'",
-                                icon = Icons.Rounded.ReceiptLong,
+                                icon = Icons.AutoMirrored.Rounded.ReceiptLong,
                             )
                         }
                     } else {
+                        val totalFiltered = remember(state.filteredTransactions) {
+                            state.filteredTransactions.sumOf { it.totalHarga }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "${state.filteredTransactions.size} transaksi",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = "Total ${CurrencyFormatter.formatPlain(totalFiltered)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+
                         PullToRefreshList(
                             isRefreshing = state.isRefreshing,
                             onRefresh = { viewModel.onEvent(RiwayatEvent.Refresh) },
                             modifier = Modifier.weight(1f),
                         ) {
-                            items(
-                                items = state.filteredTransactions,
-                                key = { it.transaksiId },
-                            ) { tx ->
-                                TransactionRowCard(
-                                    title = "Transaksi #${tx.transaksiId}",
-                                    subtitle = DateFormatter.formatDateTime(tx.createdAt),
-                                    amount = CurrencyFormatter.format(tx.totalHarga),
-                                    status = "${tx.metodePembayaran.uppercase()} • ${tx.status}",
-                                    icon = Icons.Rounded.ReceiptLong,
-                                    onClick = { viewModel.onEvent(RiwayatEvent.SelectTransaction(tx)) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
+                            val grouped = state.filteredTransactions.groupBy { formatRiwayatMonthYear(it.createdAt) }
+                            grouped.forEach { (monthLabel, monthTxs) ->
+                                item(key = "riwayat_month_$monthLabel") {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = monthLabel,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Surface(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = MaterialTheme.colorScheme.surface,
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                                        ) {
+                                            Column(modifier = Modifier.fillMaxWidth()) {
+                                                monthTxs.forEachIndexed { idx, tx ->
+                                                    RiwayatMutationRow(
+                                                        tx = tx,
+                                                        onClick = { viewModel.onEvent(RiwayatEvent.SelectTransaction(tx)) },
+                                                    )
+                                                    if (idx < monthTxs.lastIndex) {
+                                                        HorizontalDivider(
+                                                            modifier = Modifier.padding(horizontal = 14.dp),
+                                                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
 
                             if (state.lastPage > 1) {
@@ -185,7 +231,9 @@ fun RiwayatScreen(
                                             text = "Halaman ${state.currentPage} dari ${state.lastPage}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f),
                                         )
+                                        Spacer(modifier = Modifier.width(12.dp))
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             OutlinedButton(
                                                 onClick = {
@@ -215,6 +263,78 @@ fun RiwayatScreen(
             }
         }
     }
+}
+
+@Composable
+private fun RiwayatMutationRow(
+    tx: TransaksiAnggotaDto,
+    onClick: () -> Unit,
+) {
+    val itemTitle = remember(tx.items, tx.transaksiId) {
+        if (tx.items.isEmpty()) {
+            "Transaksi #${tx.transaksiId}"
+        } else {
+            tx.items.joinToString(", ") { "${it.namaBarang} ${it.jumlah}x" }
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                text = itemTitle,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "#${tx.transaksiId} • ${DateFormatter.formatDateTime(tx.createdAt)} • ${tx.metodePembayaran.uppercase()}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = CurrencyFormatter.formatPlain(tx.totalHarga),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            StatusBadge(
+                text = tx.status.replaceFirstChar { it.uppercase() },
+                variant = statusBadgeVariant(tx.status),
+            )
+        }
+    }
+}
+
+private fun formatRiwayatMonthYear(isoDate: String?): String {
+    if (isoDate.isNullOrBlank() || isoDate.length < 7) return "Lainnya"
+    val year = isoDate.substring(0, 4)
+    val monthNum = isoDate.substring(5, 7).toIntOrNull() ?: return "Lainnya"
+    val bulanNames = listOf(
+        "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+        "Juli", "Agustus", "September", "Oktober", "November", "Desember",
+    )
+    val monthName = bulanNames.getOrNull(monthNum - 1) ?: return "Lainnya"
+    return "$monthName $year"
 }
 
 @Composable
@@ -262,16 +382,11 @@ private fun TransaksiReceiptContent(transaksi: TransaksiAnggotaDto) {
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
             )
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 220.dp),
+            Column(
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(
-                    items = transaksi.items,
-                    key = { "${it.transaksiDetailId ?: 0}_${it.barangId}_${it.namaBarang}" },
-                ) { detail ->
+                transaksi.items.forEach { detail ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

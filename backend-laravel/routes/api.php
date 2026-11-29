@@ -41,6 +41,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/setujui-master-consent-shu', [AnggotaController::class, 'setujuiMasterConsentShu']);
         Route::post('/ajukan-tarik-tunai', [AnggotaController::class, 'ajukanTarikTunai']);
         Route::get('/riwayat-tarik-tunai', [AnggotaController::class, 'getRiwayatTarikTunai']);
+        Route::get('/histori-shu', [AnggotaController::class, 'getHistoriShu']);
     });
 
     // Kasir Module

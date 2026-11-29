@@ -115,6 +115,12 @@ class FakeAnggotaRepository : AnggotaRepository {
     var riwayatTarikTunaiHandler: suspend () -> ApiResult<List<TarikTunaiItemDto>> = {
         ApiResult.Success(emptyList())
     }
+    var historiShuHandler: suspend () -> ApiResult<HistoriShuDataDto> = {
+        ApiResult.Success(HistoriShuDataDto())
+    }
+    var kesehatanKeuanganHandler: suspend () -> ApiResult<KesehatanKeuanganDto> = {
+        ApiResult.Success(KesehatanKeuanganDto())
+    }
 
     var simpanTransaksiCalls = 0
     var bayarHutangCalls = 0
@@ -174,4 +180,10 @@ class FakeAnggotaRepository : AnggotaRepository {
 
     override suspend fun getRiwayatTarikTunai(): ApiResult<List<TarikTunaiItemDto>> =
         riwayatTarikTunaiHandler()
+
+    override suspend fun getHistoriShu(): ApiResult<HistoriShuDataDto> =
+        historiShuHandler()
+
+    override suspend fun getKesehatanKeuangan(): ApiResult<KesehatanKeuanganDto> =
+        kesehatanKeuanganHandler()
 }

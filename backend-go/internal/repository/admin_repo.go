@@ -2,13 +2,15 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"math"
+	"strings"
 	"time"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/koperasipk/backend-go/internal/model"
-	"golang.org/x/crypto/bcrypt"
 )
 
 type AdminRepo struct {
@@ -19,35 +21,164 @@ func NewAdminRepo(db *sqlx.DB) *AdminRepo {
 	return &AdminRepo{db: db}
 }
 
-// GetDashboardStats menghitung metrik agregat untuk dashboard Admin
+func (r *AdminRepo) isSQLite() bool {
+	return strings.Contains(strings.ToLower(r.db.DriverName()), "sqlite")
+}
+
+// IsAdmin checks whether a user has admin privileges via users.role or active jabatan_anggota.
+func (r *AdminRepo) IsAdmin(userID int) (bool, error) {
+	if userID <= 0 {
+		return false, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	var count int
+	err := r.db.GetContext(ctx, &count, `
+		SELECT (
+			SELECT COUNT(*) FROM users WHERE user_id = ? AND role = 'admin'
+		) + (
+			SELECT COUNT(*) FROM jabatan_anggota WHERE user_id = ? AND role = 'admin' AND status = 'aktif'
+		)
+	`, userID, userID)
+	if err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+func parseFlexibleTime(raw string) (time.Time, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return time.Time{}, false
+	}
+	layouts := []string{
+		time.RFC3339Nano,
+		time.RFC3339,
+		"2006-01-02 15:04:05",
+		"2006-01-02T15:04:05",
+		"2006-01-02",
+	}
+	for _, layout := range layouts {
+		if t, err := time.ParseInLocation(layout, s, time.Local); err == nil {
+			return t, true
+		}
+	}
+	if len(s) >= 10 {
+		if t, err := time.ParseInLocation("2006-01-02", s[:10], time.Local); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
+func formatISOString(raw *string) *string {
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return nil
+	}
+	if t, ok := parseFlexibleTime(*raw); ok {
+		s := t.Format(time.RFC3339)
+		return &s
+	}
+	s := strings.TrimSpace(*raw)
+	return &s
+}
+
+func formatDateOnly(raw *string) *string {
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return nil
+	}
+	s := strings.TrimSpace(*raw)
+	if len(s) >= 10 {
+		d := s[:10]
+		return &d
+	}
+	return &s
+}
+
+func formatYMDHM(raw *string) *string {
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return nil
+	}
+	if t, ok := parseFlexibleTime(*raw); ok {
+		s := t.Format("2006-01-02 15:04")
+		return &s
+	}
+	s := strings.TrimSpace(*raw)
+	return &s
+}
+
+func nullIfBlank(s *string) interface{} {
+	if s == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(*s)
+	if trimmed == "" {
+		return nil
+	}
+	return trimmed
+}
+
+func roundTo(val float64, decimals int) float64 {
+	p := math.Pow(10, float64(decimals))
+	return math.Round(val*p) / p
+}
+
+func computeExpiryInfo(raw *string, todayMidnight time.Time) (*int, string) {
+	d := formatDateOnly(raw)
+	if d == nil {
+		return nil, "tidak_ada"
+	}
+	t, ok := parseFlexibleTime(*d)
+	if !ok {
+		return nil, "tidak_ada"
+	}
+	dateMidnight := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.Local)
+	days := int(dateMidnight.Sub(todayMidnight).Hours() / 24)
+	status := "aman"
+	if days < 0 {
+		status = "expired"
+	} else if days <= 30 {
+		status = "near_expiry"
+	}
+	return &days, status
+}
+
+// GetDashboardStats computes aggregate metrics for the Admin dashboard.
 func (r *AdminRepo) GetDashboardStats() (*model.AdminDashboardResponse, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
+	now := time.Now().In(time.Local)
+	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local).Format("2006-01-02 15:04:05")
+	todayEnd := time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 59, 0, time.Local).Format("2006-01-02 15:04:05")
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.Local).Format("2006-01-02 15:04:05")
+	monthEnd := time.Date(now.Year(), now.Month()+1, 0, 23, 59, 59, 0, time.Local).Format("2006-01-02 15:04:05")
+	todayDate := now.Format("2006-01-02")
+	in30DaysDate := now.AddDate(0, 0, 30).Format("2006-01-02")
+
 	// 1. Daily Metrics
-	type DailyRow struct {
+	var dr struct {
 		TotalCount      int     `db:"total_count"`
 		TotalPendapatan float64 `db:"total_pendapatan"`
 		TotalKeuntungan float64 `db:"total_keuntungan"`
 	}
-	var dr DailyRow
 	_ = r.db.GetContext(ctx, &dr, `
 		SELECT COUNT(*) as total_count,
 		       COALESCE(SUM(total_harga), 0) as total_pendapatan,
 		       COALESCE(SUM(total_keuntungan), 0) as total_keuntungan
 		FROM transaksi
-		WHERE status = 'selesai' AND DATE(created_at) = DATE('now', 'localtime')
-	`)
+		WHERE status = 'selesai' AND created_at >= ? AND created_at <= ?
+	`, todayStart, todayEnd)
 
 	// 2. Anggota Aggregates
-	type AnggotaStat struct {
+	var as struct {
 		TotalAnggota     int     `db:"total_anggota"`
 		TotalHutang      float64 `db:"total_hutang"`
 		TotalSaldo       float64 `db:"total_saldo"`
 		TotalShu         float64 `db:"total_shu"`
 		LimitKritisCount int     `db:"limit_kritis_count"`
 	}
-	var as AnggotaStat
 	_ = r.db.GetContext(ctx, &as, `
 		SELECT COUNT(*) as total_anggota,
 		       COALESCE(SUM(hutang), 0) as total_hutang,
@@ -57,13 +188,24 @@ func (r *AdminRepo) GetDashboardStats() (*model.AdminDashboardResponse, error) {
 		FROM anggota
 	`)
 
+	// 2b. SHU Distribusi Aggregates
+	var shuDist struct {
+		TotalShuPengurus float64 `db:"total_shu_pengurus"`
+		TotalShuKoperasi float64 `db:"total_shu_koperasi"`
+	}
+	_ = r.db.GetContext(ctx, &shuDist, `
+		SELECT COALESCE(SUM(shu_10_percent), 0) as total_shu_pengurus,
+		       COALESCE(SUM(shu_30_percent), 0) as total_shu_koperasi
+		FROM shu_distribusi
+	`)
+
 	// 3. Total Aset Barang (Stok * Harga Modal)
 	var totalAsetBarang float64
 	_ = r.db.GetContext(ctx, &totalAsetBarang, `
-		SELECT COALESCE(SUM(stok * harga_modal), 0) FROM barang
+		SELECT COALESCE(SUM(stok * COALESCE(harga_modal, 0)), 0) FROM barang
 	`)
 
-	// 4. Stok Kritis (< PKM atau stok <= 2)
+	// 4. Stok Kritis (< PKM or stok <= 2)
 	type KritisRow struct {
 		BarangID   int     `db:"barang_id"`
 		NamaBarang string  `db:"nama_barang"`
@@ -97,11 +239,10 @@ func (r *AdminRepo) GetDashboardStats() (*model.AdminDashboardResponse, error) {
 	}
 
 	// 5. Pending Setoran Kasir
-	type SetoranStat struct {
+	var ss struct {
 		PendingCount   int     `db:"pending_count"`
 		PendingNominal float64 `db:"pending_nominal"`
 	}
-	var ss SetoranStat
 	_ = r.db.GetContext(ctx, &ss, `
 		SELECT COUNT(*) as pending_count, COALESCE(SUM(nominal), 0) as pending_nominal
 		FROM setoran_kasir WHERE status = 'pending'
@@ -112,8 +253,23 @@ func (r *AdminRepo) GetDashboardStats() (*model.AdminDashboardResponse, error) {
 	_ = r.db.GetContext(ctx, &totalRestockBulan, `
 		SELECT COALESCE(SUM(total_biaya), 0)
 		FROM riwayat_restock
-		WHERE strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now', 'localtime')
-	`)
+		WHERE created_at >= ? AND created_at <= ?
+	`, monthStart, monthEnd)
+
+	// 7. Expiry Tracking Telemetry
+	var expiredCount int
+	_ = r.db.GetContext(ctx, &expiredCount, `
+		SELECT COUNT(*) FROM barang
+		WHERE (tgl_kadaluarsa_toko IS NOT NULL AND tgl_kadaluarsa_toko != '' AND tgl_kadaluarsa_toko < ? AND stok_toko > 0)
+		   OR (tgl_kadaluarsa_gudang IS NOT NULL AND tgl_kadaluarsa_gudang != '' AND tgl_kadaluarsa_gudang < ? AND stok_gudang > 0)
+	`, todayDate, todayDate)
+
+	var nearExpiryCount int
+	_ = r.db.GetContext(ctx, &nearExpiryCount, `
+		SELECT COUNT(*) FROM barang
+		WHERE (tgl_kadaluarsa_toko IS NOT NULL AND tgl_kadaluarsa_toko != '' AND tgl_kadaluarsa_toko >= ? AND tgl_kadaluarsa_toko <= ? AND stok_toko > 0)
+		   OR (tgl_kadaluarsa_gudang IS NOT NULL AND tgl_kadaluarsa_gudang != '' AND tgl_kadaluarsa_gudang >= ? AND tgl_kadaluarsa_gudang <= ? AND stok_gudang > 0)
+	`, todayDate, in30DaysDate, todayDate, in30DaysDate)
 
 	return &model.AdminDashboardResponse{
 		Success:                 true,
@@ -124,8 +280,8 @@ func (r *AdminRepo) GetDashboardStats() (*model.AdminDashboardResponse, error) {
 		TotalHutangBeredar:      as.TotalHutang,
 		TotalSaldoAnggota:       as.TotalSaldo,
 		TotalShuTersedia:        as.TotalShu,
-		TotalShuPengurus:        0,
-		TotalShuKoperasi:        0,
+		TotalShuPengurus:        shuDist.TotalShuPengurus,
+		TotalShuKoperasi:        shuDist.TotalShuKoperasi,
 		TotalAsetBarang:         totalAsetBarang,
 		StokKritisCount:         stokKritisCount,
 		StokKritisItems:         kritisItems,
@@ -133,35 +289,41 @@ func (r *AdminRepo) GetDashboardStats() (*model.AdminDashboardResponse, error) {
 		SetoranPendingNominal:   ss.PendingNominal,
 		AnggotaLimitKritisCount: as.LimitKritisCount,
 		TotalRestockBulanIni:    totalRestockBulan,
-		ExpiredCount:            0,
-		NearExpiryCount:         0,
+		ExpiredCount:            expiredCount,
+		NearExpiryCount:         nearExpiryCount,
 	}, nil
 }
 
-// GetBarang mengambil inventori lengkap barang untuk Admin
+// GetBarang fetches all products with dual-location stock and expiry metadata.
 func (r *AdminRepo) GetBarang() ([]model.AdminBarangDTO, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	type Row struct {
-		BarangID   int     `db:"barang_id"`
-		NamaBarang string  `db:"nama_barang"`
-		Stok       int     `db:"stok"`
-		StokToko   int     `db:"stok_toko"`
-		StokGudang int     `db:"stok_gudang"`
-		HargaModal float64 `db:"harga_modal"`
-		HargaJual  float64 `db:"harga_jual"`
-		Keuntungan float64 `db:"keuntungan"`
-		Pkm        *int    `db:"pkm"`
+		BarangID            int      `db:"barang_id"`
+		NamaBarang          string   `db:"nama_barang"`
+		Stok                int      `db:"stok"`
+		StokToko            int      `db:"stok_toko"`
+		StokGudang          int      `db:"stok_gudang"`
+		TglKadaluarsaToko   *string  `db:"tgl_kadaluarsa_toko"`
+		TglKadaluarsaGudang *string  `db:"tgl_kadaluarsa_gudang"`
+		Pkm                 *int     `db:"pkm"`
+		HargaModal          float64  `db:"harga_modal"`
+		HargaJual           float64  `db:"harga_jual"`
+		Keuntungan          *float64 `db:"keuntungan"`
+		UpdatedAt           *string  `db:"updated_at"`
 	}
 
 	var rows []Row
 	err := r.db.SelectContext(ctx, &rows, `
-		SELECT barang_id, nama_barang, stok, stok_toko, stok_gudang,
+		SELECT barang_id, COALESCE(nama_barang, '') as nama_barang,
+		       COALESCE(stok, 0) as stok,
+		       COALESCE(stok_toko, 0) as stok_toko,
+		       COALESCE(stok_gudang, 0) as stok_gudang,
+		       tgl_kadaluarsa_toko, tgl_kadaluarsa_gudang, pkm,
 		       COALESCE(harga_modal, 0) as harga_modal,
 		       COALESCE(harga_jual, 0) as harga_jual,
-		       COALESCE(keuntungan, 0) as keuntungan,
-		       pkm
+		       keuntungan, updated_at
 		FROM barang
 		ORDER BY nama_barang ASC
 	`)
@@ -169,69 +331,174 @@ func (r *AdminRepo) GetBarang() ([]model.AdminBarangDTO, error) {
 		return nil, err
 	}
 
+	now := time.Now().In(time.Local)
+	todayMidnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
+
 	list := make([]model.AdminBarangDTO, 0, len(rows))
 	for _, row := range rows {
 		st := row.StokToko
 		sg := row.StokGudang
+		tglToko := formatDateOnly(row.TglKadaluarsaToko)
+		tglGudang := formatDateOnly(row.TglKadaluarsaGudang)
+		hariToko, statusToko := computeExpiryInfo(tglToko, todayMidnight)
+		hariGudang, statusGudang := computeExpiryInfo(tglGudang, todayMidnight)
+
 		list = append(list, model.AdminBarangDTO{
-			BarangID:   row.BarangID,
-			NamaBarang: row.NamaBarang,
-			Stok:       row.Stok,
-			StokToko:   &st,
-			StokGudang: &sg,
-			HargaModal: row.HargaModal,
-			HargaJual:  row.HargaJual,
-			Keuntungan: row.Keuntungan,
-			Pkm:        row.Pkm,
+			BarangID:             row.BarangID,
+			NamaBarang:           row.NamaBarang,
+			Stok:                 row.Stok,
+			StokToko:             &st,
+			StokGudang:           &sg,
+			TglKadaluarsaToko:    tglToko,
+			TglKadaluarsaGudang:  tglGudang,
+			HariKadaluarsaToko:   hariToko,
+			StatusKadaluarsaToko: statusToko,
+			HariKadaluarsaGudang: hariGudang,
+			StatusKadaluarsaGud:  statusGudang,
+			Pkm:                  row.Pkm,
+			HargaModal:           row.HargaModal,
+			HargaJual:            row.HargaJual,
+			Keuntungan:           row.Keuntungan,
+			UpdatedAt:            row.UpdatedAt,
 		})
 	}
-
 	return list, nil
 }
 
-// TambahBarang menambah barang baru ke master inventori
+// TambahBarang inserts a new product with toko/gudang stock allocation.
 func (r *AdminRepo) TambahBarang(req *model.TambahBarangRequest) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	stokTotal := req.StokToko + req.StokGudang
-	keuntungan := req.HargaJual - req.HargaModal
 	pkm := 1
-	if req.Pkm != nil {
+	if req.Pkm != nil && *req.Pkm >= 1 {
 		pkm = *req.Pkm
 	}
+	inputStok := 0
+	if req.Stok != nil && *req.Stok > 0 {
+		inputStok = *req.Stok
+	}
+
+	stokToko := inputStok
+	if stokToko > pkm {
+		stokToko = pkm
+	}
+	if req.StokToko != nil {
+		stokToko = *req.StokToko
+	}
+
+	stokGudang := inputStok - stokToko
+	if stokGudang < 0 {
+		stokGudang = 0
+	}
+	if req.StokGudang != nil {
+		stokGudang = *req.StokGudang
+	}
+
+	totalStok := stokToko + stokGudang
+	keuntungan := req.HargaJual - req.HargaModal
 
 	_, err := r.db.ExecContext(ctx, `
-		INSERT INTO barang (nama_barang, stok, stok_toko, stok_gudang, harga_modal, harga_jual, keuntungan, pkm, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-	`, req.NamaBarang, stokTotal, req.StokToko, req.StokGudang, req.HargaModal, req.HargaJual, keuntungan, pkm)
+		INSERT INTO barang (nama_barang, stok, stok_toko, stok_gudang, tgl_kadaluarsa_toko, tgl_kadaluarsa_gudang, pkm, harga_modal, harga_jual, keuntungan, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+	`, req.NamaBarang, totalStok, stokToko, stokGudang, nullIfBlank(req.TglKadaluarsaToko), nullIfBlank(req.TglKadaluarsaGudang), pkm, req.HargaModal, req.HargaJual, keuntungan)
 	return err
 }
 
-// UpdateBarang mengubah data harga dan PKM barang
-func (r *AdminRepo) UpdateBarang(req *model.UpdateBarangRequest) error {
+// UpdateBarang updates product details, preserving omitted optional pricing/expiry fields.
+func (r *AdminRepo) UpdateBarang(req *model.UpdateBarangRequest) (bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	keuntungan := req.HargaJual - req.HargaModal
-	_, err := r.db.ExecContext(ctx, `
+	var existing struct {
+		Pkm                 *int     `db:"pkm"`
+		HargaModal          float64  `db:"harga_modal"`
+		HargaJual           float64  `db:"harga_jual"`
+		TglKadaluarsaToko   *string  `db:"tgl_kadaluarsa_toko"`
+		TglKadaluarsaGudang *string  `db:"tgl_kadaluarsa_gudang"`
+	}
+	err := r.db.GetContext(ctx, &existing, `
+		SELECT pkm, COALESCE(harga_modal, 0) as harga_modal, COALESCE(harga_jual, 0) as harga_jual,
+		       tgl_kadaluarsa_toko, tgl_kadaluarsa_gudang
+		FROM barang WHERE barang_id = ?
+	`, req.BarangID)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return false, nil
+		}
+		return false, err
+	}
+
+	pkm := 1
+	if existing.Pkm != nil && *existing.Pkm >= 1 {
+		pkm = *existing.Pkm
+	}
+	if req.Pkm != nil && *req.Pkm >= 1 {
+		pkm = *req.Pkm
+	}
+
+	hargaModal := existing.HargaModal
+	if req.HargaModal != nil {
+		hargaModal = *req.HargaModal
+	}
+	hargaJual := existing.HargaJual
+	if req.HargaJual != nil {
+		hargaJual = *req.HargaJual
+	}
+	keuntungan := hargaJual - hargaModal
+
+	tglToko := existing.TglKadaluarsaToko
+	if req.TglKadaluarsaToko != nil {
+		if strings.TrimSpace(*req.TglKadaluarsaToko) == "" {
+			tglToko = nil
+		} else {
+			tglToko = req.TglKadaluarsaToko
+		}
+	}
+	tglGudang := existing.TglKadaluarsaGudang
+	if req.TglKadaluarsaGudang != nil {
+		if strings.TrimSpace(*req.TglKadaluarsaGudang) == "" {
+			tglGudang = nil
+		} else {
+			tglGudang = req.TglKadaluarsaGudang
+		}
+	}
+
+	_, err = r.db.ExecContext(ctx, `
 		UPDATE barang
-		SET nama_barang = ?, harga_modal = ?, harga_jual = ?, keuntungan = ?, pkm = ?, updated_at = CURRENT_TIMESTAMP
+		SET nama_barang = ?, pkm = ?, harga_modal = ?, harga_jual = ?, keuntungan = ?,
+		    tgl_kadaluarsa_toko = ?, tgl_kadaluarsa_gudang = ?, updated_at = CURRENT_TIMESTAMP
 		WHERE barang_id = ?
-	`, req.NamaBarang, req.HargaModal, req.HargaJual, keuntungan, req.Pkm, req.BarangID)
-	return err
+	`, req.NamaBarang, pkm, hargaModal, hargaJual, keuntungan, tglToko, tglGudang, req.BarangID)
+	return true, err
 }
 
-// HapusBarang menghapus barang dari master
+// HapusBarang deletes a product, failing cleanly when referenced by sales/restock history.
 func (r *AdminRepo) HapusBarang(barangID int) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	_, err := r.db.ExecContext(ctx, `DELETE FROM barang WHERE barang_id = ?`, barangID)
-	return err
+	var refCount int
+	_ = r.db.GetContext(ctx, &refCount, `
+		SELECT (SELECT COUNT(*) FROM transaksi_detail WHERE barang_id = ?) +
+		       (SELECT COUNT(*) FROM riwayat_restock WHERE barang_id = ?)
+	`, barangID, barangID)
+	if refCount > 0 {
+		return errors.New("Barang tidak dapat dihapus karena sudah memiliki riwayat penjualan atau restock.")
+	}
+
+	res, err := r.db.ExecContext(ctx, `DELETE FROM barang WHERE barang_id = ?`, barangID)
+	if err != nil {
+		return errors.New("Barang tidak dapat dihapus karena sudah memiliki riwayat penjualan atau restock.")
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return errors.New("Barang tidak ditemukan")
+	}
+	return nil
 }
 
-// RestockBarang menambah stok dan mencatat transaksi restock
+// RestockBarang records a restock event and updates 2-tier stock & expiry.
 func (r *AdminRepo) RestockBarang(adminID int, req *model.RestockBarangRequest) (*model.StokMutationResponse, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -242,44 +509,94 @@ func (r *AdminRepo) RestockBarang(adminID int, req *model.RestockBarangRequest) 
 	}
 	defer tx.Rollback()
 
-	var b struct {
-		StokToko   int     `db:"stok_toko"`
-		StokGudang int     `db:"stok_gudang"`
-		HargaModal float64 `db:"harga_modal"`
+	alokasi := "gudang"
+	if req.Alokasi != nil && strings.TrimSpace(*req.Alokasi) != "" {
+		alokasi = strings.ToLower(strings.TrimSpace(*req.Alokasi))
 	}
-	err = tx.GetContext(ctx, &b, `SELECT stok_toko, stok_gudang, COALESCE(harga_modal, 0) as harga_modal FROM barang WHERE barang_id = ?`, req.BarangID)
+	if alokasi != "gudang" && alokasi != "toko" && alokasi != "auto" {
+		return nil, errors.New("Alokasi restock harus gudang, toko, atau auto")
+	}
+
+	var b struct {
+		StokToko            int     `db:"stok_toko"`
+		StokGudang          int     `db:"stok_gudang"`
+		Pkm                 *int    `db:"pkm"`
+		HargaJual           float64 `db:"harga_jual"`
+		TglKadaluarsaToko   *string `db:"tgl_kadaluarsa_toko"`
+		TglKadaluarsaGudang *string `db:"tgl_kadaluarsa_gudang"`
+	}
+	err = tx.GetContext(ctx, &b, `
+		SELECT COALESCE(stok_toko, 0) as stok_toko, COALESCE(stok_gudang, 0) as stok_gudang,
+		       pkm, COALESCE(harga_jual, 0) as harga_jual, tgl_kadaluarsa_toko, tgl_kadaluarsa_gudang
+		FROM barang WHERE barang_id = ?
+	`, req.BarangID)
 	if err != nil {
 		return nil, errors.New("Barang tidak ditemukan")
 	}
 
-	hBeli := b.HargaModal
-	if req.HargaBeliSatuan != nil && *req.HargaBeliSatuan > 0 {
-		hBeli = *req.HargaBeliSatuan
+	totalBiaya := float64(req.JumlahTambah) * req.HargaBeliSatuan
+	tglExpired := formatDateOnly(req.TanggalKadaluarsa)
+	catatan := fmt.Sprintf("Alokasi: %s", alokasi)
+	if req.Catatan != nil && strings.TrimSpace(*req.Catatan) != "" {
+		catatan = fmt.Sprintf("%s [Alokasi: %s]", strings.TrimSpace(*req.Catatan), alokasi)
 	}
-	totalBiaya := hBeli * float64(req.JumlahTambah)
-
-	// Update stok gudang sebagai default restock
-	stokGudangBaru := b.StokGudang + req.JumlahTambah
-	stokBaru := b.StokToko + stokGudangBaru
 
 	_, err = tx.ExecContext(ctx, `
-		UPDATE barang
-		SET stok_gudang = ?, stok = ?, updated_at = CURRENT_TIMESTAMP
-		WHERE barang_id = ?
-	`, stokGudangBaru, stokBaru, req.BarangID)
+		INSERT INTO riwayat_restock (barang_id, admin_id, jumlah_tambah, harga_beli_satuan, total_biaya, sumber_dana, tanggal_kadaluarsa, catatan, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+	`, req.BarangID, adminID, req.JumlahTambah, req.HargaBeliSatuan, totalBiaya, req.SumberDana, tglExpired, catatan)
 	if err != nil {
 		return nil, err
 	}
 
-	ket := ""
-	if req.Catatan != nil {
-		ket = *req.Catatan
+	stokToko := b.StokToko
+	stokGudang := b.StokGudang
+	tglToko := formatDateOnly(b.TglKadaluarsaToko)
+	tglGudang := formatDateOnly(b.TglKadaluarsaGudang)
+
+	switch alokasi {
+	case "toko":
+		stokToko += req.JumlahTambah
+		if tglExpired != nil {
+			tglToko = tglExpired
+		}
+	case "auto":
+		pkm := 1
+		if b.Pkm != nil && *b.Pkm > 1 {
+			pkm = *b.Pkm
+		}
+		needed := pkm - stokToko
+		if needed < 0 {
+			needed = 0
+		}
+		fillToko := req.JumlahTambah
+		if fillToko > needed {
+			fillToko = needed
+		}
+		stokToko += fillToko
+		stokGudang += (req.JumlahTambah - fillToko)
+		if tglExpired != nil {
+			if fillToko > 0 && tglToko == nil {
+				tglToko = tglExpired
+			}
+			tglGudang = tglExpired
+		}
+	default:
+		stokGudang += req.JumlahTambah
+		if tglExpired != nil {
+			tglGudang = tglExpired
+		}
 	}
 
+	totalStok := stokToko + stokGudang
+	keuntungan := b.HargaJual - req.HargaBeliSatuan
+
 	_, err = tx.ExecContext(ctx, `
-		INSERT INTO riwayat_restock (barang_id, admin_id, jumlah_tambah, harga_beli_satuan, total_biaya, sumber_dana, catatan, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, 'kas_koperasi', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-	`, req.BarangID, adminID, req.JumlahTambah, hBeli, totalBiaya, ket)
+		UPDATE barang
+		SET stok_toko = ?, stok_gudang = ?, stok = ?, harga_modal = ?, keuntungan = ?,
+		    tgl_kadaluarsa_toko = ?, tgl_kadaluarsa_gudang = ?, updated_at = CURRENT_TIMESTAMP
+		WHERE barang_id = ?
+	`, stokToko, stokGudang, totalStok, req.HargaBeliSatuan, keuntungan, tglToko, tglGudang, req.BarangID)
 	if err != nil {
 		return nil, err
 	}
@@ -289,15 +606,224 @@ func (r *AdminRepo) RestockBarang(adminID int, req *model.RestockBarangRequest) 
 	}
 
 	return &model.StokMutationResponse{
-		Success:    true,
-		Message:    fmt.Sprintf("Restock %d pcs berhasil!", req.JumlahTambah),
-		StokBaru:   stokBaru,
-		StokToko:   b.StokToko,
-		StokGudang: stokGudangBaru,
+		Success: true,
+		Message: fmt.Sprintf("Restock berhasil: %d pcs dialokasikan ke %s", req.JumlahTambah, alokasi),
+		Data: &model.StokMutationDataDTO{
+			BarangID:            req.BarangID,
+			StokToko:            stokToko,
+			StokGudang:          stokGudang,
+			TglKadaluarsaToko:   tglToko,
+			TglKadaluarsaGudang: tglGudang,
+			TotalStok:           totalStok,
+		},
 	}, nil
 }
 
-// MutasiStok memindahkan stok antara toko dan gudang
+// BulkRestock processes multi-item supplier restock invoices atomically.
+func (r *AdminRepo) BulkRestock(adminID int, req *model.BulkRestockRequest) (*model.BulkRestockResponse, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	faktur := "-"
+	if req.NomorFaktur != nil && strings.TrimSpace(*req.NomorFaktur) != "" {
+		faktur = strings.TrimSpace(*req.NomorFaktur)
+	}
+	supplier := "-"
+	if req.NamaSupplier != nil && strings.TrimSpace(*req.NamaSupplier) != "" {
+		supplier = strings.TrimSpace(*req.NamaSupplier)
+	}
+	globalNote := ""
+	if req.Catatan != nil {
+		globalNote = strings.TrimSpace(*req.Catatan)
+	}
+
+	var totalExpenditure float64
+	var totalItemsCount int
+
+	for _, item := range req.Items {
+		var b struct {
+			StokToko            int     `db:"stok_toko"`
+			StokGudang          int     `db:"stok_gudang"`
+			Pkm                 *int    `db:"pkm"`
+			HargaJual           float64 `db:"harga_jual"`
+			TglKadaluarsaToko   *string `db:"tgl_kadaluarsa_toko"`
+			TglKadaluarsaGudang *string `db:"tgl_kadaluarsa_gudang"`
+		}
+		err := tx.GetContext(ctx, &b, `
+			SELECT COALESCE(stok_toko, 0) as stok_toko, COALESCE(stok_gudang, 0) as stok_gudang,
+			       pkm, COALESCE(harga_jual, 0) as harga_jual, tgl_kadaluarsa_toko, tgl_kadaluarsa_gudang
+			FROM barang WHERE barang_id = ?
+		`, item.BarangID)
+		if err != nil {
+			if err == sql.ErrNoRows {
+				continue
+			}
+			return nil, err
+		}
+
+		alokasi := "gudang"
+		if item.Alokasi != nil && strings.TrimSpace(*item.Alokasi) != "" {
+			alokasi = strings.ToLower(strings.TrimSpace(*item.Alokasi))
+		}
+		tglExpired := formatDateOnly(item.TanggalKadaluarsa)
+		totalBiaya := float64(item.JumlahTambah) * item.HargaBeliSatuan
+		itemNote := fmt.Sprintf("Faktur: %s | Supplier: %s [Alokasi: %s]", faktur, supplier, alokasi)
+		if globalNote != "" {
+			itemNote += " - " + globalNote
+		}
+
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO riwayat_restock (barang_id, admin_id, jumlah_tambah, harga_beli_satuan, total_biaya, sumber_dana, tanggal_kadaluarsa, catatan, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+		`, item.BarangID, adminID, item.JumlahTambah, item.HargaBeliSatuan, totalBiaya, req.SumberDana, tglExpired, itemNote)
+		if err != nil {
+			return nil, err
+		}
+
+		stokToko := b.StokToko
+		stokGudang := b.StokGudang
+		tglToko := formatDateOnly(b.TglKadaluarsaToko)
+		tglGudang := formatDateOnly(b.TglKadaluarsaGudang)
+
+		switch alokasi {
+		case "toko":
+			stokToko += item.JumlahTambah
+			if tglExpired != nil {
+				tglToko = tglExpired
+			}
+		case "auto":
+			pkm := 1
+			if b.Pkm != nil && *b.Pkm > 1 {
+				pkm = *b.Pkm
+			}
+			needed := pkm - stokToko
+			if needed < 0 {
+				needed = 0
+			}
+			fillToko := item.JumlahTambah
+			if fillToko > needed {
+				fillToko = needed
+			}
+			stokToko += fillToko
+			stokGudang += (item.JumlahTambah - fillToko)
+			if tglExpired != nil {
+				if fillToko > 0 && tglToko == nil {
+					tglToko = tglExpired
+				}
+				tglGudang = tglExpired
+			}
+		default:
+			stokGudang += item.JumlahTambah
+			if tglExpired != nil {
+				tglGudang = tglExpired
+			}
+		}
+
+		totalStok := stokToko + stokGudang
+		keuntungan := b.HargaJual - item.HargaBeliSatuan
+		_, err = tx.ExecContext(ctx, `
+			UPDATE barang
+			SET stok_toko = ?, stok_gudang = ?, stok = ?, harga_modal = ?, keuntungan = ?,
+			    tgl_kadaluarsa_toko = ?, tgl_kadaluarsa_gudang = ?, updated_at = CURRENT_TIMESTAMP
+			WHERE barang_id = ?
+		`, stokToko, stokGudang, totalStok, item.HargaBeliSatuan, keuntungan, tglToko, tglGudang, item.BarangID)
+		if err != nil {
+			return nil, err
+		}
+
+		totalExpenditure += totalBiaya
+		totalItemsCount += item.JumlahTambah
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+
+	return &model.BulkRestockResponse{
+		Success: true,
+		Message: fmt.Sprintf("Faktur kulakan berhasil dicatat: %d pcs barang masuk (Total Rp %.0f)", totalItemsCount, totalExpenditure),
+		Data: &model.BulkRestockDataDTO{
+			TotalBiaya:   totalExpenditure,
+			TotalItems:   totalItemsCount,
+			NomorFaktur:  &faktur,
+			NamaSupplier: &supplier,
+		},
+	}, nil
+}
+
+// GetRiwayatRestock lists historical restock entries and total restock expenditure.
+func (r *AdminRepo) GetRiwayatRestock() (*model.RiwayatRestockResponse, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	type Row struct {
+		RestockID       int     `db:"restock_id"`
+		NamaBarang      string  `db:"nama_barang"`
+		NamaAdmin       string  `db:"nama_admin"`
+		JumlahTambah    int     `db:"jumlah_tambah"`
+		HargaBeliSatuan float64 `db:"harga_beli_satuan"`
+		TotalBiaya      float64 `db:"total_biaya"`
+		SumberDana      string  `db:"sumber_dana"`
+		Catatan         *string `db:"catatan"`
+		CreatedAt       *string `db:"created_at"`
+	}
+
+	var rows []Row
+	err := r.db.SelectContext(ctx, &rows, `
+		SELECT r.restock_id,
+		       COALESCE(b.nama_barang, 'Barang Dihapus') as nama_barang,
+		       COALESCE(u.username, 'Unknown') as nama_admin,
+		       r.jumlah_tambah,
+		       COALESCE(r.harga_beli_satuan, 0) as harga_beli_satuan,
+		       COALESCE(r.total_biaya, 0) as total_biaya,
+		       COALESCE(r.sumber_dana, 'kas_koperasi') as sumber_dana,
+		       r.catatan,
+		       r.created_at
+		FROM riwayat_restock r
+		LEFT JOIN barang b ON b.barang_id = r.barang_id
+		LEFT JOIN users u ON u.user_id = r.admin_id
+		ORDER BY r.created_at DESC, r.restock_id DESC
+	`)
+	if err != nil {
+		return nil, err
+	}
+
+	var totalPengeluaran float64
+	_ = r.db.GetContext(ctx, &totalPengeluaran, `SELECT COALESCE(SUM(total_biaya), 0) FROM riwayat_restock`)
+
+	list := make([]model.RiwayatRestockDTO, 0, len(rows))
+	for _, row := range rows {
+		tgl := ""
+		if formatted := formatYMDHM(row.CreatedAt); formatted != nil {
+			tgl = *formatted
+		}
+		list = append(list, model.RiwayatRestockDTO{
+			RestockID:       row.RestockID,
+			NamaBarang:      row.NamaBarang,
+			NamaAdmin:       row.NamaAdmin,
+			JumlahTambah:    row.JumlahTambah,
+			HargaBeliSatuan: row.HargaBeliSatuan,
+			TotalBiaya:      row.TotalBiaya,
+			SumberDana:      row.SumberDana,
+			Catatan:         row.Catatan,
+			Tanggal:         tgl,
+		})
+	}
+
+	return &model.RiwayatRestockResponse{
+		Success:          true,
+		Data:             list,
+		TotalPengeluaran: totalPengeluaran,
+	}, nil
+}
+
+// MutasiStok moves stock between gudang and toko display shelves.
 func (r *AdminRepo) MutasiStok(req *model.MutasiStokRequest) (*model.StokMutationResponse, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -309,40 +835,47 @@ func (r *AdminRepo) MutasiStok(req *model.MutasiStokRequest) (*model.StokMutatio
 	defer tx.Rollback()
 
 	var b struct {
-		StokToko   int `db:"stok_toko"`
-		StokGudang int `db:"stok_gudang"`
+		NamaBarang string `db:"nama_barang"`
+		StokToko   int    `db:"stok_toko"`
+		StokGudang int    `db:"stok_gudang"`
 	}
-	err = tx.GetContext(ctx, &b, `SELECT stok_toko, stok_gudang FROM barang WHERE barang_id = ?`, req.BarangID)
+	err = tx.GetContext(ctx, &b, `
+		SELECT COALESCE(nama_barang, '') as nama_barang, COALESCE(stok_toko, 0) as stok_toko, COALESCE(stok_gudang, 0) as stok_gudang
+		FROM barang WHERE barang_id = ?
+	`, req.BarangID)
 	if err != nil {
 		return nil, errors.New("Barang tidak ditemukan")
 	}
 
 	stokToko := b.StokToko
 	stokGudang := b.StokGudang
+	var arah string
 
-	if req.Tipe == "gudang_ke_toko" {
+	switch req.Tipe {
+	case "gudang_ke_toko":
 		if stokGudang < req.Jumlah {
-			return nil, fmt.Errorf("Stok gudang tidak mencukupi (Tersedia: %d, Diminta: %d)", stokGudang, req.Jumlah)
+			return nil, fmt.Errorf("Stok gudang tidak mencukupi (Tersedia di gudang: %d pcs)", stokGudang)
 		}
 		stokGudang -= req.Jumlah
 		stokToko += req.Jumlah
-	} else if req.Tipe == "toko_ke_gudang" {
+		arah = "Gudang ➔ Toko"
+	case "toko_ke_gudang":
 		if stokToko < req.Jumlah {
-			return nil, fmt.Errorf("Stok toko tidak mencukupi (Tersedia: %d, Diminta: %d)", stokToko, req.Jumlah)
+			return nil, fmt.Errorf("Stok toko tidak mencukupi (Tersedia di etalase toko: %d pcs)", stokToko)
 		}
 		stokToko -= req.Jumlah
 		stokGudang += req.Jumlah
-	} else {
+		arah = "Toko ➔ Gudang"
+	default:
 		return nil, errors.New("Tipe mutasi tidak valid (harus 'gudang_ke_toko' atau 'toko_ke_gudang')")
 	}
 
-	stokTotal := stokToko + stokGudang
-
+	totalStok := stokToko + stokGudang
 	_, err = tx.ExecContext(ctx, `
 		UPDATE barang
 		SET stok_toko = ?, stok_gudang = ?, stok = ?, updated_at = CURRENT_TIMESTAMP
 		WHERE barang_id = ?
-	`, stokToko, stokGudang, stokTotal, req.BarangID)
+	`, stokToko, stokGudang, totalStok, req.BarangID)
 	if err != nil {
 		return nil, err
 	}
@@ -352,69 +885,235 @@ func (r *AdminRepo) MutasiStok(req *model.MutasiStokRequest) (*model.StokMutatio
 	}
 
 	return &model.StokMutationResponse{
-		Success:    true,
-		Message:    fmt.Sprintf("Mutasi stok %d pcs berhasil!", req.Jumlah),
-		StokBaru:   stokTotal,
-		StokToko:   stokToko,
-		StokGudang: stokGudang,
+		Success: true,
+		Message: fmt.Sprintf("Mutasi stok %s (%d pcs, %s) berhasil!", b.NamaBarang, req.Jumlah, arah),
+		Data: &model.StokMutationDataDTO{
+			BarangID:   req.BarangID,
+			StokToko:   stokToko,
+			StokGudang: stokGudang,
+			TotalStok:  totalStok,
+		},
 	}, nil
 }
 
-// GetAnggota mengambil seluruh buku anggota untuk Admin
-func (r *AdminRepo) GetAnggota() ([]model.AdminAnggotaDTO, error) {
+// AutoRefillDisplay transfers stock from gudang to toko display either for explicit items or all PKM deficits.
+func (r *AdminRepo) AutoRefillDisplay(req *model.AutoRefillRequest) (*model.AutoRefillResponse, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	totalRefilled := 0
+	itemsRefilled := 0
+
+	if req != nil && len(req.Items) > 0 {
+		for _, item := range req.Items {
+			var b struct {
+				StokToko            int     `db:"stok_toko"`
+				StokGudang          int     `db:"stok_gudang"`
+				TglKadaluarsaToko   *string `db:"tgl_kadaluarsa_toko"`
+				TglKadaluarsaGudang *string `db:"tgl_kadaluarsa_gudang"`
+			}
+			err := tx.GetContext(ctx, &b, `
+				SELECT COALESCE(stok_toko, 0) as stok_toko, COALESCE(stok_gudang, 0) as stok_gudang,
+				       tgl_kadaluarsa_toko, tgl_kadaluarsa_gudang
+				FROM barang WHERE barang_id = ?
+			`, item.BarangID)
+			if err != nil {
+				continue
+			}
+
+			canTransfer := item.Jumlah
+			if canTransfer > b.StokGudang {
+				canTransfer = b.StokGudang
+			}
+			if canTransfer <= 0 {
+				continue
+			}
+
+			newToko := b.StokToko + canTransfer
+			newGudang := b.StokGudang - canTransfer
+			newTotal := newToko + newGudang
+			tglToko := formatDateOnly(b.TglKadaluarsaToko)
+			if tglToko == nil {
+				tglToko = formatDateOnly(b.TglKadaluarsaGudang)
+			}
+
+			_, err = tx.ExecContext(ctx, `
+				UPDATE barang
+				SET stok_toko = ?, stok_gudang = ?, stok = ?, tgl_kadaluarsa_toko = ?, updated_at = CURRENT_TIMESTAMP
+				WHERE barang_id = ?
+			`, newToko, newGudang, newTotal, tglToko, item.BarangID)
+			if err != nil {
+				return nil, err
+			}
+			totalRefilled += canTransfer
+			itemsRefilled++
+		}
+	} else {
+		type Row struct {
+			BarangID            int     `db:"barang_id"`
+			StokToko            int     `db:"stok_toko"`
+			StokGudang          int     `db:"stok_gudang"`
+			Pkm                 *int    `db:"pkm"`
+			TglKadaluarsaToko   *string `db:"tgl_kadaluarsa_toko"`
+			TglKadaluarsaGudang *string `db:"tgl_kadaluarsa_gudang"`
+		}
+		var rows []Row
+		if err := tx.SelectContext(ctx, &rows, `
+			SELECT barang_id, COALESCE(stok_toko, 0) as stok_toko, COALESCE(stok_gudang, 0) as stok_gudang,
+			       pkm, tgl_kadaluarsa_toko, tgl_kadaluarsa_gudang
+			FROM barang WHERE stok_gudang > 0
+		`); err != nil {
+			return nil, err
+		}
+
+		for _, b := range rows {
+			pkm := 1
+			if b.Pkm != nil && *b.Pkm > 1 {
+				pkm = *b.Pkm
+			}
+			if b.StokToko >= pkm {
+				continue
+			}
+			deficit := pkm - b.StokToko
+			canTransfer := deficit
+			if canTransfer > b.StokGudang {
+				canTransfer = b.StokGudang
+			}
+			if canTransfer <= 0 {
+				continue
+			}
+
+			newToko := b.StokToko + canTransfer
+			newGudang := b.StokGudang - canTransfer
+			newTotal := newToko + newGudang
+			tglToko := formatDateOnly(b.TglKadaluarsaToko)
+			if tglToko == nil {
+				tglToko = formatDateOnly(b.TglKadaluarsaGudang)
+			}
+
+			_, err = tx.ExecContext(ctx, `
+				UPDATE barang
+				SET stok_toko = ?, stok_gudang = ?, stok = ?, tgl_kadaluarsa_toko = ?, updated_at = CURRENT_TIMESTAMP
+				WHERE barang_id = ?
+			`, newToko, newGudang, newTotal, tglToko, b.BarangID)
+			if err != nil {
+				return nil, err
+			}
+			totalRefilled += canTransfer
+			itemsRefilled++
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+
+	return &model.AutoRefillResponse{
+		Success:       true,
+		Message:       fmt.Sprintf("Refill berhasil dikonfirmasi: %d pcs telah dipindahkan ke display rak toko (%d SKU)", totalRefilled, itemsRefilled),
+		TotalRefilled: totalRefilled,
+		ItemsRefilled: itemsRefilled,
+	}, nil
+}
+
+// WriteOffExpired deducts damaged/expired inventory from toko, gudang, or semua.
+func (r *AdminRepo) WriteOffExpired(req *model.WriteOffExpiredRequest) (*model.StokMutationResponse, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	type Row struct {
-		AnggotaID   int     `db:"anggota_id"`
-		UserID      int     `db:"user_id"`
-		NamaLengkap *string `db:"nama_lengkap"`
-		Username    string  `db:"username"`
-		Saldo       float64 `db:"saldo"`
-		Hutang      float64 `db:"hutang"`
-		Shu         float64 `db:"shu"`
+	lokasi := strings.ToLower(strings.TrimSpace(req.Lokasi))
+	if lokasi != "toko" && lokasi != "gudang" && lokasi != "semua" {
+		return nil, errors.New("Lokasi harus toko, gudang, atau semua")
 	}
 
-	var rows []Row
-	err := r.db.SelectContext(ctx, &rows, `
-		SELECT a.anggota_id, COALESCE(a.user_id, 0) as user_id,
-		       a.nama_lengkap, COALESCE(u.username, '') as username,
-		       COALESCE(a.saldo, 0) as saldo,
-		       COALESCE(a.hutang, 0) as hutang,
-		       COALESCE(a.shu, 0) as shu
-		FROM anggota a
-		LEFT JOIN users u ON u.user_id = a.user_id
-		ORDER BY a.nama_lengkap ASC
-	`)
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	var b struct {
+		NamaBarang string `db:"nama_barang"`
+		Stok       int    `db:"stok"`
+		StokToko   int    `db:"stok_toko"`
+		StokGudang int    `db:"stok_gudang"`
+	}
+	err = tx.GetContext(ctx, &b, `
+		SELECT COALESCE(nama_barang, '') as nama_barang, COALESCE(stok, 0) as stok,
+		       COALESCE(stok_toko, 0) as stok_toko, COALESCE(stok_gudang, 0) as stok_gudang
+		FROM barang WHERE barang_id = ?
+	`, req.BarangID)
+	if err != nil {
+		return nil, errors.New("Barang tidak ditemukan")
+	}
+
+	stokToko := b.StokToko
+	stokGudang := b.StokGudang
+	jumlah := req.Jumlah
+
+	switch lokasi {
+	case "toko":
+		if stokToko < jumlah {
+			return nil, fmt.Errorf("Stok toko (%d pcs) kurang dari jumlah write-off (%d pcs)", stokToko, jumlah)
+		}
+		stokToko -= jumlah
+	case "gudang":
+		if stokGudang < jumlah {
+			return nil, fmt.Errorf("Stok gudang (%d pcs) kurang dari jumlah write-off (%d pcs)", stokGudang, jumlah)
+		}
+		stokGudang -= jumlah
+	case "semua":
+		if stokToko+stokGudang < jumlah {
+			return nil, fmt.Errorf("Total stok (%d pcs) kurang dari jumlah write-off (%d pcs)", stokToko+stokGudang, jumlah)
+		}
+		if stokToko >= jumlah {
+			stokToko -= jumlah
+		} else {
+			rem := jumlah - stokToko
+			stokToko = 0
+			stokGudang -= rem
+			if stokGudang < 0 {
+				stokGudang = 0
+			}
+		}
+	}
+
+	totalStok := stokToko + stokGudang
+	_, err = tx.ExecContext(ctx, `
+		UPDATE barang
+		SET stok_toko = ?, stok_gudang = ?, stok = ?, updated_at = CURRENT_TIMESTAMP
+		WHERE barang_id = ?
+	`, stokToko, stokGudang, totalStok, req.BarangID)
 	if err != nil {
 		return nil, err
 	}
 
-	list := make([]model.AdminAnggotaDTO, 0, len(rows))
-	for _, row := range rows {
-		list = append(list, model.AdminAnggotaDTO{
-			AnggotaID:   row.AnggotaID,
-			UserID:      row.UserID,
-			NamaLengkap: row.NamaLengkap,
-			Username:    row.Username,
-			Saldo:       row.Saldo,
-			Hutang:      row.Hutang,
-			Shu:         row.Shu,
-		})
+	if err := tx.Commit(); err != nil {
+		return nil, err
 	}
 
-	return list, nil
+	return &model.StokMutationResponse{
+		Success: true,
+		Message: fmt.Sprintf("Pemusnahan/Tarik barang kadaluarsa %s (%d pcs dari %s) berhasil dicatat!", b.NamaBarang, jumlah, lokasi),
+		Data: &model.StokMutationDataDTO{
+			BarangID:   req.BarangID,
+			StokToko:   stokToko,
+			StokGudang: stokGudang,
+			TotalStok:  totalStok,
+		},
+	}, nil
 }
 
-// TambahUser membuat user baru lengkap dengan akun buku anggota
-func (r *AdminRepo) TambahUser(adminID int, req *model.TambahUserRequest) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+// SubmitOpnameMassal adjusts physical stock counts in bulk for toko or gudang.
+func (r *AdminRepo) SubmitOpnameMassal(req *model.OpnameMassalRequest) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-
-	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
-	if err != nil {
-		return err
-	}
 
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
@@ -422,30 +1121,26 @@ func (r *AdminRepo) TambahUser(adminID int, req *model.TambahUserRequest) error 
 	}
 	defer tx.Rollback()
 
-	res, err := tx.ExecContext(ctx, `
-		INSERT INTO users (username, password_hash, role, created_at)
-		VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-	`, req.Username, string(hash), req.Role)
-	if err != nil {
-		return err
-	}
+	for _, adj := range req.Adjustments {
+		var b struct {
+			StokToko   int `db:"stok_toko"`
+			StokGudang int `db:"stok_gudang"`
+		}
+		if err := tx.GetContext(ctx, &b, `SELECT COALESCE(stok_toko, 0) as stok_toko, COALESCE(stok_gudang, 0) as stok_gudang FROM barang WHERE barang_id = ?`, adj.BarangID); err != nil {
+			continue
+		}
 
-	userID, _ := res.LastInsertId()
+		lokasi := strings.ToLower(strings.TrimSpace(adj.Lokasi))
+		if lokasi == "gudang" {
+			b.StokGudang = adj.StokAkhir
+		} else {
+			b.StokToko = adj.StokAkhir
+		}
+		total := b.StokToko + b.StokGudang
 
-	_, err = tx.ExecContext(ctx, `
-		INSERT INTO anggota (user_id, nama_lengkap, email, saldo, simpanan_pokok, simpanan_wajib, hutang, shu, created_at)
-		VALUES (?, ?, ?, 0, 0, 0, 0, 0, CURRENT_TIMESTAMP)
-	`, userID, req.NamaLengkap, req.Username+"@koperasi.local")
-	if err != nil {
-		return err
-	}
-
-	if req.Role != "anggota" {
-		_, err = tx.ExecContext(ctx, `
-			INSERT INTO jabatan_anggota (user_id, role, status, ditugaskan_oleh, catatan, assigned_at)
-			VALUES (?, ?, 'aktif', ?, 'Penugasan awal pendaftaran', CURRENT_TIMESTAMP)
-		`, userID, req.Role, adminID)
-		if err != nil {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE barang SET stok_toko = ?, stok_gudang = ?, stok = ?, updated_at = CURRENT_TIMESTAMP WHERE barang_id = ?
+		`, b.StokToko, b.StokGudang, total, adj.BarangID); err != nil {
 			return err
 		}
 	}
@@ -453,311 +1148,232 @@ func (r *AdminRepo) TambahUser(adminID int, req *model.TambahUserRequest) error 
 	return tx.Commit()
 }
 
-// ResetPasswordUser me-reset password anggota oleh Admin
-func (r *AdminRepo) ResetPasswordUser(userID int, newPassword string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+func (r *AdminRepo) getSalesMapSince(ctx context.Context, days int) (map[int]int, error) {
+	var maxDatePtr *string
+	_ = r.db.GetContext(ctx, &maxDatePtr, `SELECT MAX(created_at) FROM transaksi`)
 
-	hash, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
-	if err != nil {
-		return err
-	}
-
-	_, err = r.db.ExecContext(ctx, `UPDATE users SET password_hash = ? WHERE user_id = ?`, string(hash), userID)
-	return err
-}
-
-// GetSetoranKasir mengambil seluruh setoran kasir untuk divalidasi Admin
-func (r *AdminRepo) GetSetoranKasir() ([]model.SetoranKasirItemDTO, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	type Row struct {
-		SetoranID int     `db:"setoran_id"`
-		Nominal   float64 `db:"nominal"`
-		Status    string  `db:"status"`
-		NamaKasir *string `db:"nama_kasir"`
-		CreatedAt string  `db:"created_at"`
-	}
-
-	var rows []Row
-	err := r.db.SelectContext(ctx, &rows, `
-		SELECT s.setoran_id, s.nominal, s.status,
-		       COALESCE(u.username, 'Kasir') as nama_kasir,
-		       COALESCE(s.created_at, '') as created_at
-		FROM setoran_kasir s
-		LEFT JOIN users u ON u.user_id = s.kasir_id
-		ORDER BY s.created_at DESC
-	`)
-	if err != nil {
-		return nil, err
-	}
-
-	list := make([]model.SetoranKasirItemDTO, 0, len(rows))
-	for _, row := range rows {
-		cAt := row.CreatedAt
-		list = append(list, model.SetoranKasirItemDTO{
-			ID:        row.SetoranID,
-			SetoranID: row.SetoranID,
-			Nominal:   row.Nominal,
-			NamaKasir: row.NamaKasir,
-			CreatedAt: &cAt,
-			Tanggal:   &cAt,
-			Status:    row.Status,
-		})
-	}
-
-	return list, nil
-}
-
-// ApproveSetoranKasir menyetujui setoran kasir
-func (r *AdminRepo) ApproveSetoranKasir(setoranID, adminID int) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	_, err := r.db.ExecContext(ctx, `
-		UPDATE setoran_kasir
-		SET status = 'approved', approved_by = ?
-		WHERE setoran_id = ?
-	`, adminID, setoranID)
-	return err
-}
-
-// GetShuManagement mengambil ringkasan pembagian SHU
-func (r *AdminRepo) GetShuManagement() (*model.ShuManagementDataDTO, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	type Stat struct {
-		TotalShu     float64 `db:"total_shu"`
-		TotalSaldo   float64 `db:"total_saldo"`
-		TotalHutang  float64 `db:"total_hutang"`
-		TotalAnggota int     `db:"total_anggota"`
-	}
-	var stat Stat
-	_ = r.db.GetContext(ctx, &stat, `
-		SELECT COALESCE(SUM(shu), 0) as total_shu,
-		       COALESCE(SUM(saldo), 0) as total_saldo,
-		       COALESCE(SUM(hutang), 0) as total_hutang,
-		       COUNT(*) as total_anggota
-		FROM anggota
-	`)
-
-	type Row struct {
-		AnggotaID   int     `db:"anggota_id"`
-		NamaLengkap string  `db:"nama_lengkap"`
-		Shu         float64 `db:"shu"`
-		Saldo       float64 `db:"saldo"`
-		Hutang      float64 `db:"hutang"`
-	}
-	var rows []Row
-	_ = r.db.SelectContext(ctx, &rows, `
-		SELECT anggota_id, COALESCE(nama_lengkap, '') as nama_lengkap,
-		       COALESCE(shu, 0) as shu,
-		       COALESCE(saldo, 0) as saldo,
-		       COALESCE(hutang, 0) as hutang
-		FROM anggota
-		ORDER BY shu DESC
-		LIMIT 100
-	`)
-
-	anggotaList := make([]model.ShuAnggotaDTO, 0, len(rows))
-	for _, r := range rows {
-		anggotaList = append(anggotaList, model.ShuAnggotaDTO{
-			AnggotaID:   r.AnggotaID,
-			NamaLengkap: r.NamaLengkap,
-			Shu:         r.Shu,
-			Saldo:       r.Saldo,
-			Hutang:      r.Hutang,
-		})
-	}
-
-	return &model.ShuManagementDataDTO{
-		Summary: model.ShuManagementSummaryDTO{
-			TotalShu:     stat.TotalShu,
-			TotalSaldo:   stat.TotalSaldo,
-			TotalHutang:  stat.TotalHutang,
-			TotalAnggota: stat.TotalAnggota,
-		},
-		Anggota: anggotaList,
-	}, nil
-}
-
-// GetLaporanTransaksi mengambil rekapan transaksi dengan filter tanggal
-func (r *AdminRepo) GetLaporanTransaksi(req *model.LaporanTransaksiRequest) (*model.LaporanTransaksiResponse, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	type Row struct {
-		TransaksiID      int     `db:"transaksi_id"`
-		Tanggal          string  `db:"tanggal"`
-		NamaKasir        string  `db:"nama_kasir"`
-		NamaAnggota      string  `db:"nama_anggota"`
-		TotalHarga       float64 `db:"total_harga"`
-		TotalKeuntungan  float64 `db:"total_keuntungan"`
-		MetodePembayaran string  `db:"metode_pembayaran"`
-		Status           string  `db:"status"`
-	}
-
-	var rows []Row
-	err := r.db.SelectContext(ctx, &rows, `
-		SELECT t.transaksi_id,
-		       COALESCE(t.created_at, '') as tanggal,
-		       COALESCE(u.username, 'Kasir') as nama_kasir,
-		       COALESCE(a.nama_lengkap, 'Non-Anggota') as nama_anggota,
-		       COALESCE(t.total_harga, 0) as total_harga,
-		       COALESCE(t.total_keuntungan, 0) as total_keuntungan,
-		       COALESCE(t.metode_pembayaran, 'cash') as metode_pembayaran,
-		       COALESCE(t.status, 'selesai') as status
-		FROM transaksi t
-		LEFT JOIN users u ON u.user_id = t.kasir_id
-		LEFT JOIN anggota a ON a.anggota_id = t.anggota_id
-		ORDER BY t.created_at DESC
-		LIMIT 100
-	`)
-	if err != nil {
-		return nil, err
-	}
-
-	var sumTotal float64
-	var sumKeuntungan float64
-	list := make([]model.LaporanTransaksiItemDTO, 0, len(rows))
-	for _, row := range rows {
-		sumTotal += row.TotalHarga
-		sumKeuntungan += row.TotalKeuntungan
-		list = append(list, model.LaporanTransaksiItemDTO{
-			TransaksiID:      row.TransaksiID,
-			Tanggal:          row.Tanggal,
-			NamaKasir:        row.NamaKasir,
-			NamaAnggota:      row.NamaAnggota,
-			TotalHarga:       row.TotalHarga,
-			TotalKeuntungan:  row.TotalKeuntungan,
-			MetodePembayaran: row.MetodePembayaran,
-			Status:           row.Status,
-		})
-	}
-
-	return &model.LaporanTransaksiResponse{
-		Success: true,
-		Summary: &model.LaporanSummaryDTO{
-			TotalTransaksi:  len(rows),
-			TotalPendapatan: sumTotal,
-			TotalKeuntungan: sumKeuntungan,
-		},
-		Data: list,
-	}, nil
-}
-
-// GetDaftarJabatan mengambil penugasan jabatan pengurus & kasir
-func (r *AdminRepo) GetDaftarJabatan() ([]model.JabatanItemDTO, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	type Row struct {
-		JabatanID      int     `db:"jabatan_id"`
-		UserID         int     `db:"user_id"`
-		Username       string  `db:"username"`
-		NamaLengkap    string  `db:"nama_lengkap"`
-		Role           string  `db:"role"`
-		Status         string  `db:"status"`
-		Catatan        *string `db:"catatan"`
-		AssignedAt     string  `db:"assigned_at"`
-		DitugaskanOleh string  `db:"ditugaskan_oleh"`
-	}
-
-	var rows []Row
-	err := r.db.SelectContext(ctx, &rows, `
-		SELECT j.jabatan_id, j.user_id, u.username,
-		       COALESCE(a.nama_lengkap, u.username) as nama_lengkap,
-		       j.role, j.status, j.catatan,
-		       COALESCE(j.assigned_at, '') as assigned_at,
-		       COALESCE(adm.username, 'Admin') as ditugaskan_oleh
-		FROM jabatan_anggota j
-		JOIN users u ON u.user_id = j.user_id
-		LEFT JOIN anggota a ON a.user_id = j.user_id
-		LEFT JOIN users adm ON adm.user_id = j.ditugaskan_oleh
-		ORDER BY j.assigned_at DESC
-	`)
-	if err != nil {
-		return nil, err
-	}
-
-	list := make([]model.JabatanItemDTO, 0, len(rows))
-	for _, row := range rows {
-		aAt := row.AssignedAt
-		list = append(list, model.JabatanItemDTO{
-			JabatanID:      row.JabatanID,
-			UserID:         row.UserID,
-			Username:       row.Username,
-			NamaLengkap:    row.NamaLengkap,
-			Role:           row.Role,
-			Status:         row.Status,
-			Catatan:        row.Catatan,
-			AssignedAt:     &aAt,
-			DitugaskanOleh: row.DitugaskanOleh,
-		})
-	}
-
-	return list, nil
-}
-
-// GetLaporanTarikTunai mengambil histori penarikan tunai anggota untuk audit Admin
-func (r *AdminRepo) GetLaporanTarikTunai() ([]model.TarikTunaiReportItemDTO, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	type Row struct {
-		TarikID        int      `db:"tarik_id"`
-		NamaAnggota    string   `db:"nama_anggota"`
-		KasirName      string   `db:"kasir_name"`
-		Nominal        float64  `db:"nominal"`
-		SumberDana     string   `db:"sumber_dana"`
-		TransaksiID    *int     `db:"transaksi_id"`
-		BelanjaNominal *float64 `db:"belanja_nominal"`
-		Keterangan     *string  `db:"keterangan"`
-		CreatedAt      string   `db:"created_at"`
-	}
-
-	var rows []Row
-	err := r.db.SelectContext(ctx, &rows, `
-		SELECT t.tarik_id,
-		       COALESCE(a.nama_lengkap, 'Anggota') as nama_anggota,
-		       COALESCE(u.username, 'Kasir') as kasir_name,
-		       t.nominal, t.sumber_dana, t.transaksi_id,
-		       trx.total_harga as belanja_nominal,
-		       t.keterangan,
-		       COALESCE(t.created_at, '') as created_at
-		FROM tarik_tunai t
-		LEFT JOIN anggota a ON a.anggota_id = t.anggota_id
-		LEFT JOIN users u ON u.user_id = t.kasir_id
-		LEFT JOIN transaksi trx ON trx.transaksi_id = t.transaksi_id
-		ORDER BY t.created_at DESC
-		LIMIT 100
-	`)
-	if err != nil {
-		return nil, err
-	}
-
-	list := make([]model.TarikTunaiReportItemDTO, 0, len(rows))
-	for _, row := range rows {
-		bNom := 0.0
-		if row.BelanjaNominal != nil {
-			bNom = *row.BelanjaNominal
+	refTime := time.Now().In(time.Local)
+	if maxDatePtr != nil {
+		if t, ok := parseFlexibleTime(*maxDatePtr); ok {
+			refTime = t
 		}
-		cAt := row.CreatedAt
-		list = append(list, model.TarikTunaiReportItemDTO{
-			TarikID:        row.TarikID,
-			NamaAnggota:    row.NamaAnggota,
-			KasirName:      row.KasirName,
-			Nominal:        row.Nominal,
-			SumberDana:     row.SumberDana,
-			TransaksiID:    row.TransaksiID,
-			BelanjaNominal: bNom,
-			PersetujuanShu: true,
-			Keterangan:     row.Keterangan,
-			CreatedAt:      &cAt,
-		})
+	}
+	startDate := refTime.AddDate(0, 0, -days).Format("2006-01-02 15:04:05")
+
+	type SalesRow struct {
+		BarangID  int `db:"barang_id"`
+		TotalSold int `db:"total_sold"`
+	}
+	var sRows []SalesRow
+	if err := r.db.SelectContext(ctx, &sRows, `
+		SELECT td.barang_id, COALESCE(SUM(td.jumlah), 0) as total_sold
+		FROM transaksi_detail td
+		JOIN transaksi t ON td.transaksi_id = t.transaksi_id
+		WHERE t.created_at >= ?
+		GROUP BY td.barang_id
+	`, startDate); err != nil {
+		return nil, err
 	}
 
-	return list, nil
+	salesMap := make(map[int]int, len(sRows))
+	for _, sr := range sRows {
+		salesMap[sr.BarangID] = sr.TotalSold
+	}
+	return salesMap, nil
+}
+
+// GetPkmAnalysis returns ADS, recommended PKM, recommended purchase quantity, and budget estimate.
+func (r *AdminRepo) GetPkmAnalysis(days, leadTimeDays int, search string) (*model.PkmAnalysisResponse, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	if days <= 0 {
+		days = 30
+	}
+	if leadTimeDays <= 0 {
+		leadTimeDays = 4
+	}
+
+	salesMap, err := r.getSalesMapSince(ctx, days)
+	if err != nil {
+		return nil, err
+	}
+
+	type BarangRow struct {
+		BarangID   int     `db:"barang_id"`
+		NamaBarang string  `db:"nama_barang"`
+		Stok       int     `db:"stok"`
+		StokToko   int     `db:"stok_toko"`
+		StokGudang int     `db:"stok_gudang"`
+		Pkm        *int    `db:"pkm"`
+		HargaModal float64 `db:"harga_modal"`
+		HargaJual  float64 `db:"harga_jual"`
+	}
+
+	query := `
+		SELECT barang_id, COALESCE(nama_barang, '') as nama_barang,
+		       COALESCE(stok, 0) as stok, COALESCE(stok_toko, 0) as stok_toko, COALESCE(stok_gudang, 0) as stok_gudang,
+		       pkm, COALESCE(harga_modal, 0) as harga_modal, COALESCE(harga_jual, 0) as harga_jual
+		FROM barang
+	`
+	var args []interface{}
+	if strings.TrimSpace(search) != "" {
+		query += ` WHERE nama_barang LIKE ?`
+		args = append(args, "%"+strings.TrimSpace(search)+"%")
+	}
+	query += ` ORDER BY nama_barang ASC`
+
+	var barangs []BarangRow
+	if err := r.db.SelectContext(ctx, &barangs, query, args...); err != nil {
+		return nil, err
+	}
+
+	data := make([]model.PkmItemDTO, 0, len(barangs))
+	var totalPkmUnits int
+	var totalEstimatedBudget float64
+	var totalItemsToBuy int
+
+	for _, b := range barangs {
+		sold := salesMap[b.BarangID]
+		ads := roundTo(float64(sold)/float64(days), 2)
+		currentPkm := 1
+		if b.Pkm != nil && *b.Pkm > 1 {
+			currentPkm = *b.Pkm
+		}
+
+		recommendedPkm := currentPkm
+		if sold > 0 {
+			rec := int(math.Ceil(ads * float64(leadTimeDays)))
+			if rec < 1 {
+				rec = 1
+			}
+			recommendedPkm = rec
+		}
+
+		recommendedBuy := 0
+		if sold > 0 {
+			targetBuffer := recommendedPkm * 2
+			if targetBuffer > b.Stok {
+				recommendedBuy = targetBuffer - b.Stok
+			}
+		}
+
+		estimasiBiaya := float64(recommendedBuy) * b.HargaModal
+		statusPkm := "Optimal"
+		if b.Stok > currentPkm {
+			statusPkm = "Stok Aman"
+		} else if b.Stok < currentPkm {
+			statusPkm = "Kritis / Butuh Kulakan"
+		}
+
+		st := b.StokToko
+		sg := b.StokGudang
+
+		data = append(data, model.PkmItemDTO{
+			BarangID:             b.BarangID,
+			NamaBarang:           b.NamaBarang,
+			Stok:                 b.Stok,
+			StokToko:             &st,
+			StokGudang:           &sg,
+			HargaModal:           b.HargaModal,
+			HargaJual:            b.HargaJual,
+			SalesPeriodDays:      days,
+			TotalSold:            sold,
+			Ads:                  ads,
+			LeadTimeDays:         leadTimeDays,
+			RecommendedPkm:       recommendedPkm,
+			RecommendedBuy:       recommendedBuy,
+			EstimasiBiayaKulakan: estimasiBiaya,
+			Pkm:                  currentPkm,
+			StatusPkm:            statusPkm,
+		})
+
+		totalPkmUnits += currentPkm
+		totalEstimatedBudget += estimasiBiaya
+		totalItemsToBuy += recommendedBuy
+	}
+
+	avgPkm := 0.0
+	if len(data) > 0 {
+		avgPkm = roundTo(float64(totalPkmUnits)/float64(len(data)), 1)
+	}
+
+	return &model.PkmAnalysisResponse{
+		Success: true,
+		Data:    data,
+		Summary: &model.PkmSummaryDTO{
+			TotalBarang:          len(barangs),
+			Days:                 days,
+			LeadTimeDays:         leadTimeDays,
+			TotalPkmUnits:        totalPkmUnits,
+			AvgPkm:               avgPkm,
+			TotalEstimatedBudget: totalEstimatedBudget,
+			TotalItemsToBuy:      totalItemsToBuy,
+		},
+	}, nil
+}
+
+// UpdatePkm updates the PKM threshold of a single product.
+func (r *AdminRepo) UpdatePkm(barangID, pkm int) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	var nama string
+	err := r.db.GetContext(ctx, &nama, `SELECT COALESCE(nama_barang, '') FROM barang WHERE barang_id = ?`, barangID)
+	if err != nil {
+		return "", errors.New("Barang tidak ditemukan")
+	}
+
+	if _, err := r.db.ExecContext(ctx, `UPDATE barang SET pkm = ?, updated_at = CURRENT_TIMESTAMP WHERE barang_id = ?`, pkm, barangID); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("PKM %s berhasil diperbarui menjadi %d pcs.", nama, pkm), nil
+}
+
+// AutoCalculatePkm recalculates and applies PKM values for all products.
+func (r *AdminRepo) AutoCalculatePkm(days, leadTimeDays int) (int, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	if days <= 0 {
+		days = 30
+	}
+	if leadTimeDays <= 0 {
+		leadTimeDays = 4
+	}
+
+	salesMap, err := r.getSalesMapSince(ctx, days)
+	if err != nil {
+		return 0, err
+	}
+
+	var barangIDs []int
+	if err := r.db.SelectContext(ctx, &barangIDs, `SELECT barang_id FROM barang`); err != nil {
+		return 0, err
+	}
+
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	count := 0
+	for _, id := range barangIDs {
+		sold := salesMap[id]
+		ads := float64(sold) / float64(days)
+		pkm := int(math.Ceil(ads * float64(leadTimeDays)))
+		if pkm < 1 {
+			pkm = 1
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE barang SET pkm = ?, updated_at = CURRENT_TIMESTAMP WHERE barang_id = ?`, pkm, id); err != nil {
+			return 0, err
+		}
+		count++
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return count, nil
 }

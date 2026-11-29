@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 enum class BadgeVariant {
@@ -73,18 +74,32 @@ fun StatusBadge(
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
             color = fg,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
         )
     }
 }
 
 fun statusBadgeVariant(status: String?): BadgeVariant {
-    return when (status?.trim()?.lowercase()) {
-        "selesai", "approved", "disetujui", "aktif", "aman", "lunas", "active" -> BadgeVariant.SUCCESS
-        "pending", "menunggu", "near_expiry", "proses" -> BadgeVariant.WARNING
-        "ditolak", "rejected", "expired", "nonaktif", "batal", "kadaluarsa" -> BadgeVariant.DANGER
-        "cash", "ewallet", "qr", "transfer", "admin", "kasir" -> BadgeVariant.INFO
-        "pengurus", "shu" -> BadgeVariant.PURPLE
-        else -> BadgeVariant.DEFAULT
+    val normalized = status?.trim()?.lowercase() ?: return BadgeVariant.DEFAULT
+    return when (normalized) {
+        "selesai", "approved", "disetujui", "aktif", "aman", "lunas", "active", "terverifikasi", "verified" -> BadgeVariant.SUCCESS
+        "pending", "menunggu", "near_expiry", "proses", "diproses" -> BadgeVariant.WARNING
+        "ditolak", "rejected", "expired", "nonaktif", "batal", "dibatalkan", "kadaluarsa", "hutang" -> BadgeVariant.DANGER
+        "cash", "ewallet", "qr", "qris", "transfer", "admin", "kasir", "anggota", "member" -> BadgeVariant.INFO
+        "pengurus", "shu", "saldo" -> BadgeVariant.PURPLE
+        else -> when {
+            normalized.contains("ditolak") || normalized.contains("rejected") || normalized.contains("batal") ||
+                normalized.contains("expired") || normalized.contains("nonaktif") || normalized.contains("kadaluarsa") -> BadgeVariant.DANGER
+            normalized.contains("pending") || normalized.contains("menunggu") || normalized.contains("proses") -> BadgeVariant.WARNING
+            normalized.contains("selesai") || normalized.contains("approved") || normalized.contains("disetujui") ||
+                normalized.contains("lunas") || normalized.contains("aktif") -> BadgeVariant.SUCCESS
+            normalized.contains("anggota") || normalized.contains("kasir") || normalized.contains("admin") ||
+                normalized.contains("cash") || normalized.contains("transfer") || normalized.contains("qr") ||
+                normalized.contains("ewallet") -> BadgeVariant.INFO
+            else -> BadgeVariant.DEFAULT
+        }
     }
 }

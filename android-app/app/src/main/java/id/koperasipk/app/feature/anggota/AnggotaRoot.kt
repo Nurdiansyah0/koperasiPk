@@ -5,14 +5,14 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.ShoppingCart
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,12 +32,14 @@ import id.koperasipk.app.feature.akun.AkunSayaScreen
 
 private object AnggotaRoutes {
     const val BERANDA = "anggota/beranda"
+    const val KEUANGAN = "anggota/keuangan"
     const val BELANJA = "anggota/belanja"
     const val RIWAYAT = "anggota/riwayat"
     const val AKUN = "anggota/akun"
     const val BAYAR_HUTANG = "anggota/bayar-hutang"
     const val TARIK_TUNAI = "anggota/tarik-tunai"
     const val PROFIL = "anggota/profil"
+    const val HISTORI_SHU = "anggota/histori-shu"
 }
 
 @Composable
@@ -61,10 +63,10 @@ fun AnggotaRoot(
                 selectedIcon = Icons.Rounded.Home,
             ),
             BottomNavItem(
-                route = AnggotaRoutes.BELANJA,
-                label = "Belanja",
-                icon = Icons.Outlined.ShoppingCart,
-                selectedIcon = Icons.Rounded.ShoppingCart,
+                route = AnggotaRoutes.KEUANGAN,
+                label = "Keuangan",
+                icon = Icons.Outlined.AccountBalanceWallet,
+                selectedIcon = Icons.Rounded.AccountBalanceWallet,
             ),
             BottomNavItem(
                 route = AnggotaRoutes.RIWAYAT,
@@ -84,7 +86,7 @@ fun AnggotaRoot(
     val topLevelRoutes = remember {
         setOf(
             AnggotaRoutes.BERANDA,
-            AnggotaRoutes.BELANJA,
+            AnggotaRoutes.KEUANGAN,
             AnggotaRoutes.RIWAYAT,
             AnggotaRoutes.AKUN,
         )
@@ -125,21 +127,30 @@ fun AnggotaRoot(
                 val vm: AnggotaDashboardViewModel = viewModel(
                     factory = AnggotaDashboardViewModel.factory(repository),
                 )
+                val belanjaVm: BelanjaViewModel = viewModel(
+                    factory = BelanjaViewModel.factory(repository),
+                )
                 AnggotaDashboardScreen(
                     viewModel = vm,
+                    belanjaViewModel = belanjaVm,
                     session = session,
-                    onNavigateBelanja = { navigateTab(AnggotaRoutes.BELANJA) },
+                    onNavigateBelanja = {
+                        navController.navigate(AnggotaRoutes.BELANJA) { launchSingleTop = true }
+                    },
                     onNavigateBayarHutang = {
                         navController.navigate(AnggotaRoutes.BAYAR_HUTANG) { launchSingleTop = true }
                     },
-                    onNavigateTarikTunai = {
-                        navController.navigate(AnggotaRoutes.TARIK_TUNAI) { launchSingleTop = true }
+                    onNavigateHistoriShu = {
+                        navController.navigate(AnggotaRoutes.HISTORI_SHU) { launchSingleTop = true }
                     },
-                    onNavigateProfil = {
-                        navController.navigate(AnggotaRoutes.PROFIL) { launchSingleTop = true }
-                    },
-                    onNavigateRiwayat = { navigateTab(AnggotaRoutes.RIWAYAT) },
                 )
+            }
+
+            composable(AnggotaRoutes.KEUANGAN) {
+                val vm: KeuanganViewModel = viewModel(
+                    factory = KeuanganViewModel.factory(repository),
+                )
+                KeuanganScreen(viewModel = vm)
             }
 
             composable(AnggotaRoutes.BELANJA) {
@@ -149,6 +160,7 @@ fun AnggotaRoot(
                 BelanjaScreen(
                     viewModel = vm,
                     session = session,
+                    onBack = { navController.popBackStack() },
                 )
             }
 
@@ -178,6 +190,16 @@ fun AnggotaRoot(
                 )
             }
 
+            composable(AnggotaRoutes.HISTORI_SHU) {
+                val vm: HistoriShuViewModel = viewModel(
+                    factory = HistoriShuViewModel.factory(repository),
+                )
+                HistoriShuScreen(
+                    viewModel = vm,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+
             composable(AnggotaRoutes.TARIK_TUNAI) {
                 val vm: TarikTunaiViewModel = viewModel(
                     factory = TarikTunaiViewModel.factory(repository),
@@ -187,7 +209,7 @@ fun AnggotaRoot(
                     onBack = { navController.popBackStack() },
                     onNavigateBelanja = {
                         navController.popBackStack()
-                        navigateTab(AnggotaRoutes.BELANJA)
+                        navController.navigate(AnggotaRoutes.BELANJA) { launchSingleTop = true }
                     },
                 )
             }
