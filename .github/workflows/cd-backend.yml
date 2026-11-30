@@ -65,7 +65,8 @@ jobs:
           cp .env.example .env || true
           php artisan key:generate --force
           echo -e "\nDB_CONNECTION=sqlite\nDB_DATABASE=database/database.sqlite" >> .env
-          touch database/database.sqlite
+          rm -f database/database.sqlite
+          sqlite3 database/database.sqlite < ../schema_sqlite.sql
           php artisan migrate --force
           php artisan test --stop-on-failure
 
