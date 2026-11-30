@@ -1,6 +1,9 @@
 package id.koperasipk.app.feature.kasir.ui.pos
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,21 +20,28 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddShoppingCart
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -60,10 +70,16 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.koperasipk.app.core.common.CurrencyFormatter
 import id.koperasipk.app.core.designsystem.BadgeVariant
@@ -87,6 +103,7 @@ import id.koperasipk.app.feature.kasir.data.PaketBelanjaDto
 fun PosScreen(
     viewModel: PosViewModel,
     modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -99,42 +116,10 @@ fun PosScreen(
         }
     }
 
-    if (state.showAnggotaPicker) {
-        AnggotaPickerDialog(
-            query = state.anggotaSearchQuery,
-            anggotaList = state.filteredAnggota,
-            selectedId = state.selectedAnggota?.anggotaId,
-            onQueryChange = { viewModel.onEvent(PosEvent.SearchAnggotaChanged(it)) },
-            onSelect = { viewModel.onEvent(PosEvent.SelectAnggota(it)) },
-            onDismiss = { viewModel.onEvent(PosEvent.SetAnggotaPickerVisible(false)) },
-        )
-    }
-
-    state.lastReceipt?.let { receipt ->
-        PosReceiptDialog(
-            receipt = receipt,
-            onDismiss = { viewModel.onEvent(PosEvent.DismissReceipt) },
-        )
-    }
-
-    if (state.showCartSheet) {
-        KoperasiBottomSheet(
-            onDismissRequest = { viewModel.onEvent(PosEvent.SetCartSheetVisible(false)) },
-            title = "Keranjang POS (${state.totalItemCount} item)",
-            subtitle = state.selectedAnggota?.displayName ?: "Pilih anggota sebelum proses pembayaran",
-            footer = {
-                PosCheckoutFooter(
-                    state = state,
-                    onEvent = viewModel::onEvent,
-                )
-            },
-        ) {
-            PosCheckoutSheetBody(
-                state = state,
-                onEvent = viewModel::onEvent,
-            )
-        }
-    }
+    PosOverlays(
+        state = state,
+        onEvent = viewModel::onEvent,
+    )
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -142,6 +127,7 @@ fun PosScreen(
             KoperasiTopBar(
                 title = "Kasir POS",
                 subtitle = state.selectedAnggota?.displayName ?: "Katalog & Transaksi Toko",
+                onBack = onBack,
                 actions = {
                     IconButton(onClick = { viewModel.onEvent(PosEvent.SetCartSheetVisible(true)) }) {
                         BadgedBox(
@@ -302,19 +288,370 @@ fun PosScreen(
 }
 
 @Composable
+fun PosOverlays(
+    state: PosUiState,
+    onEvent: (PosEvent) -> Unit,
+) {
+    if (state.showAnggotaPicker) {
+        AnggotaPickerDialog(
+            query = state.anggotaSearchQuery,
+            anggotaList = state.filteredAnggota,
+            selectedId = state.selectedAnggota?.anggotaId,
+            onQueryChange = { onEvent(PosEvent.SearchAnggotaChanged(it)) },
+            onSelect = { onEvent(PosEvent.SelectAnggota(it)) },
+            onDismiss = { onEvent(PosEvent.SetAnggotaPickerVisible(false)) },
+        )
+    }
+
+    state.lastReceipt?.let { receipt ->
+        PosReceiptDialog(
+            receipt = receipt,
+            onDismiss = { onEvent(PosEvent.DismissReceipt) },
+        )
+    }
+
+    if (state.showCartSheet) {
+        KoperasiBottomSheet(
+            onDismissRequest = { onEvent(PosEvent.SetCartSheetVisible(false)) },
+            title = "Keranjang POS (${state.totalItemCount} item)",
+            subtitle = state.selectedAnggota?.displayName ?: "Pilih anggota sebelum proses pembayaran",
+            footer = {
+                PosCheckoutFooter(
+                    state = state,
+                    onEvent = onEvent,
+                )
+            },
+        ) {
+            PosCheckoutSheetBody(
+                state = state,
+                onEvent = onEvent,
+            )
+        }
+    }
+}
+
+fun LazyListScope.posModuleItems(
+    state: PosUiState,
+    cartQtyMap: Map<Int, Int>,
+    focusManager: FocusManager,
+    onEvent: (PosEvent) -> Unit,
+    onLihatSemua: (() -> Unit)? = null,
+) {
+    if (state.paketList.isNotEmpty() && state.searchQuery.isBlank()) {
+        item(key = "pos_paket_header") {
+            SectionHeader(
+                title = "Terlaris",
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
+        item(key = "pos_paket_carousel") {
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(
+                    items = state.paketList,
+                    key = { it.id },
+                ) { paket ->
+                    PaketBelanjaCard(
+                        paket = paket,
+                        onAdd = { onEvent(PosEvent.AddPaket(paket)) },
+                        compact = true,
+                    )
+                }
+            }
+        }
+    }
+
+    item(key = "pos_search_bar") {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .height(38.dp),
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (state.searchQuery.isEmpty()) {
+                        Text(
+                            text = "Cari nama barang di POS...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        value = state.searchQuery,
+                        onValueChange = { onEvent(PosEvent.SearchBarangChanged(it)) },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodySmall.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (state.searchQuery.isNotEmpty()) {
+                    IconButton(
+                        onClick = { onEvent(PosEvent.SearchBarangChanged("")) },
+                        modifier = Modifier.size(24.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Clear,
+                            contentDescription = "Hapus pencarian",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    item(key = "pos_catalog_header") {
+        SectionHeader(
+            title = if (state.searchQuery.isNotBlank()) "Hasil Pencarian POS" else "Katalog POS",
+            subtitle = "${state.filteredBarang.size} produk",
+            actionLabel = if (onLihatSemua != null) "Lihat Semua" else null,
+            onActionClick = onLihatSemua,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+    }
+
+    when {
+        state.isLoading && state.barangList.isEmpty() -> {
+            item(key = "pos_loading") {
+                LoadingState(
+                    message = "Memuat katalog POS...",
+                    modifier = Modifier.height(160.dp),
+                )
+            }
+        }
+        state.filteredBarang.isEmpty() -> {
+            item(key = "pos_empty") {
+                EmptyState(
+                    title = "Barang tidak ditemukan",
+                    description = "Coba ubah kata kunci pencarian atau tarik untuk menyegarkan.",
+                    modifier = Modifier
+                        .height(180.dp)
+                        .padding(horizontal = 16.dp),
+                )
+            }
+        }
+        else -> {
+            item(key = "pos_catalog_carousel") {
+                PosCatalogHorizontalCarousel(
+                    items = state.filteredBarang,
+                    cartQtyMap = cartQtyMap,
+                    onAdd = { barang -> onEvent(PosEvent.AddBarang(barang)) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PosCatalogHorizontalCarousel(
+    items: List<BarangKasirDto>,
+    cartQtyMap: Map<Int, Int>,
+    onAdd: (BarangKasirDto) -> Unit,
+) {
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        items(
+            items = items,
+            key = { "pos_carousel_${it.barangId}" },
+        ) { barang ->
+            PosBarangCarouselCard(
+                barang = barang,
+                qtyInCart = cartQtyMap[barang.barangId] ?: 0,
+                onAddToCart = { onAdd(barang) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PosBarangCarouselCard(
+    barang: BarangKasirDto,
+    qtyInCart: Int,
+    onAddToCart: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isOutOfStock = barang.stok <= 0
+    val formattedPrice = remember(barang.effectivePrice) {
+        CurrencyFormatter.format(barang.effectivePrice)
+    }
+    val cardShape = RoundedCornerShape(14.dp)
+
+    Column(
+        modifier = modifier
+            .width(126.dp)
+            .clip(cardShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .then(
+                if (qtyInCart > 0 && !isOutOfStock) {
+                    Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, cardShape)
+                } else {
+                    Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), cardShape)
+                },
+            )
+            .clickable(enabled = !isOutOfStock, onClick = onAddToCart)
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.60f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ShoppingBag,
+                contentDescription = barang.namaBarang,
+                tint = if (isOutOfStock) {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                } else {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
+                },
+                modifier = Modifier.size(24.dp),
+            )
+            if (isOutOfStock) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp),
+                ) {
+                    Text(
+                        text = "Habis",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
+            } else if (qtyInCart > 0) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = qtyInCart.toString(),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = barang.namaBarang,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            color = if (isOutOfStock) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = formattedPrice,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (isOutOfStock) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isOutOfStock) {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AddShoppingCart,
+                    contentDescription = if (isOutOfStock) "Stok habis" else "Tambah ke keranjang",
+                    tint = if (isOutOfStock) {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun PaketBelanjaCard(
     paket: PaketBelanjaDto,
     onAdd: () -> Unit,
+    compact: Boolean = false,
 ) {
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val cardWidth = if (compact) {
+        (screenWidthDp * 0.42f).dp.coerceIn(145.dp, 180.dp)
+    } else {
+        260.dp
+    }
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(if (compact) 14.dp else 16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
-        modifier = Modifier.width(260.dp),
+        modifier = Modifier.width(cardWidth),
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(if (compact) 10.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -332,14 +669,6 @@ private fun PaketBelanjaCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (paket.tag.isNotBlank()) {
-                        Text(
-                            text = paket.tag,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                        )
-                    }
                 }
             }
             Text(
@@ -382,14 +711,17 @@ private fun PosBarangCard(
     inCartQty: Int,
     onAdd: () -> Unit,
 ) {
-    val lowStock = barang.stok <= 2
+    val isOutOfStock = barang.stok <= 0
+    val lowStock = barang.stok in 1..2
     Card(
         onClick = onAdd,
+        enabled = !isOutOfStock,
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(
-            width = if (inCartQty > 0) 1.5.dp else 1.dp,
+            width = if (inCartQty > 0 && !isOutOfStock) 1.5.dp else 1.dp,
             color = when {
+                isOutOfStock -> MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
                 inCartQty > 0 -> MaterialTheme.colorScheme.primary
                 lowStock -> Color(0xFFF59E0B)
                 else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
@@ -406,12 +738,12 @@ private fun PosBarangCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (lowStock) {
-                    StatusBadge(text = "Menipis", variant = BadgeVariant.WARNING)
-                } else {
-                    Spacer(modifier = Modifier.width(1.dp))
+                when {
+                    isOutOfStock -> StatusBadge(text = "Habis", variant = BadgeVariant.DANGER)
+                    lowStock -> StatusBadge(text = "Menipis", variant = BadgeVariant.WARNING)
+                    else -> Spacer(modifier = Modifier.width(1.dp))
                 }
-                if (inCartQty > 0) {
+                if (inCartQty > 0 && !isOutOfStock) {
                     StatusBadge(text = "${inCartQty}x", variant = BadgeVariant.INFO)
                 }
             }

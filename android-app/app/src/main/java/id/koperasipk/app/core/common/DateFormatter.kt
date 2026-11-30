@@ -25,6 +25,7 @@ object DateFormatter {
     private val displayDateTimeFormatter = threadLocalFormatter("dd MMM yyyy, HH:mm")
     private val displayDateFormatter = threadLocalFormatter("dd MMMM yyyy")
     private val displayShortDateFormatter = threadLocalFormatter("dd MMM yyyy")
+    private val displayTimeFormatter = threadLocalFormatter("HH:mm")
     private val apiDateFormatter = threadLocalFormatter("yyyy-MM-dd")
 
     fun formatDateTime(raw: String?): String {
@@ -46,6 +47,26 @@ object DateFormatter {
         val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return "-"
         val date = parse(trimmed) ?: return trimmed
         return requireNotNull(displayShortDateFormatter.get()).format(date)
+    }
+
+    fun formatTime(raw: String?): String {
+        val date = parse(raw) ?: return "-"
+        return requireNotNull(displayTimeFormatter.get()).format(date)
+    }
+
+    fun dateKey(raw: String?): String {
+        val date = parse(raw) ?: return "-"
+        return requireNotNull(apiDateFormatter.get()).format(date)
+    }
+
+    fun formatGroupHeaderDate(raw: String?): String {
+        val key = dateKey(raw)
+        if (key == "-") return "Tanggal Lainnya"
+        val today = todayApiDate()
+        if (key == today) return "Hari Ini"
+        val yesterday = formatApiDate(System.currentTimeMillis() - 86_400_000L)
+        if (key == yesterday) return "Kemarin"
+        return formatShortDate(raw)
     }
 
     fun formatApiDate(timeMillis: Long): String {

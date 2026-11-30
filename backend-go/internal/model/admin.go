@@ -70,6 +70,8 @@ type AdminDashboardResponse struct {
 	TotalRestockBulanIni    float64             `json:"total_restock_bulan_ini"`
 	ExpiredCount            int                 `json:"expired_count"`
 	NearExpiryCount         int                 `json:"near_expiry_count"`
+	TransaksiPendingCount   int                 `json:"transaksi_pending_count"`
+	TransaksiPendingNominal float64             `json:"transaksi_pending_nominal"`
 }
 
 // ─── Barang, Restock, Mutasi, Opname, PKM ────────────────────────────────────
@@ -77,6 +79,7 @@ type AdminDashboardResponse struct {
 type AdminBarangDTO struct {
 	BarangID             int      `json:"barang_id"`
 	NamaBarang           string   `json:"nama_barang"`
+	Gambar               *string  `json:"gambar,omitempty"`
 	Stok                 int      `json:"stok"`
 	StokToko             *int     `json:"stok_toko,omitempty"`
 	StokGudang           *int     `json:"stok_gudang,omitempty"`
@@ -100,6 +103,7 @@ type AdminBarangListResponse struct {
 
 type TambahBarangRequest struct {
 	NamaBarang          string  `json:"nama_barang" binding:"required"`
+	Gambar              *string `json:"gambar,omitempty"`
 	Stok                *int    `json:"stok,omitempty"`
 	StokToko            *int    `json:"stok_toko,omitempty"`
 	StokGudang          *int    `json:"stok_gudang,omitempty"`
@@ -113,6 +117,7 @@ type TambahBarangRequest struct {
 type UpdateBarangRequest struct {
 	BarangID            int      `json:"barang_id" binding:"required"`
 	NamaBarang          string   `json:"nama_barang" binding:"required"`
+	Gambar              *string  `json:"gambar,omitempty"`
 	Pkm                 *int     `json:"pkm,omitempty"`
 	HargaModal          *float64 `json:"harga_modal,omitempty"`
 	HargaJual           *float64 `json:"harga_jual,omitempty"`

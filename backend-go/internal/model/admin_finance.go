@@ -60,10 +60,27 @@ type KonversiShuDTO struct {
 	CreatedAt    *string `json:"created_at"`
 }
 
+type PendingShuReconciliationDTO struct {
+	TransaksiID      int     `json:"transaksi_id"`
+	AnggotaID        int     `json:"anggota_id"`
+	NamaAnggota      string  `json:"nama_anggota"`
+	TotalHarga       float64 `json:"total_harga"`
+	TotalKeuntungan  float64 `json:"total_keuntungan"`
+	MetodePembayaran string  `json:"metode_pembayaran"`
+	ItemsSummary     string  `json:"items_summary"`
+	CreatedAt        *string `json:"created_at"`
+	SaldoShu         float64 `json:"saldo_shu"`
+	Hutang           float64 `json:"hutang"`
+	SurplusShu       float64 `json:"surplus_shu"`
+	KekuranganShu    float64 `json:"kekurangan_shu"`
+	CanReconcile     bool    `json:"can_reconcile"`
+}
+
 type ShuManagementDataDTO struct {
-	Summary         ShuManagementSummaryDTO `json:"summary"`
-	Anggota         []ShuAnggotaDTO         `json:"anggota"`
-	RiwayatKonversi []KonversiShuDTO        `json:"riwayat_konversi"`
+	Summary             ShuManagementSummaryDTO       `json:"summary"`
+	Anggota             []ShuAnggotaDTO               `json:"anggota"`
+	RiwayatKonversi     []KonversiShuDTO              `json:"riwayat_konversi"`
+	PendingReconcilable []PendingShuReconciliationDTO `json:"pending_reconcilable"`
 }
 
 type ShuManagementResponse struct {
@@ -77,11 +94,12 @@ type TopupShuRequest struct {
 }
 
 type ProsesKonversiShuRequest struct {
-	Mode       string   `json:"mode" binding:"required"`
-	AnggotaID  *int     `json:"anggota_id,omitempty"`
-	Nominal    *float64 `json:"nominal,omitempty"`
-	Persentase *float64 `json:"persentase,omitempty"`
-	Keterangan *string  `json:"keterangan,omitempty"`
+	Mode        string   `json:"mode" binding:"required"`
+	AnggotaID   *int     `json:"anggota_id,omitempty"`
+	TransaksiID *int     `json:"transaksi_id,omitempty"`
+	Nominal     *float64 `json:"nominal,omitempty"`
+	Persentase  *float64 `json:"persentase,omitempty"`
+	Keterangan  *string  `json:"keterangan,omitempty"`
 }
 
 type ShuDistribusiItemDTO struct {
@@ -159,12 +177,23 @@ type LaporanSummaryDTO struct {
 	TotalHutang              float64               `json:"total_hutang"`
 	TotalCash                float64               `json:"total_cash"`
 	TotalEwallet             float64               `json:"total_ewallet"`
-	TotalQr                  float64               `json:"total_qr"`
-	TotalTransfer            float64               `json:"total_transfer"`
-	OmsetAnggota             float64               `json:"omset_anggota"`
-	OmsetUmum                float64               `json:"omset_umum"`
-	AvgTransaksi             float64               `json:"avg_transaksi"`
-	AnalisisKesehatan        *AnalisisKesehatanDTO `json:"analisis_kesehatan,omitempty"`
+	TotalQr                    float64               `json:"total_qr"`
+	TotalTransfer              float64               `json:"total_transfer"`
+	TotalPotongTarikTunai      float64               `json:"total_potong_tarik_tunai"`
+	PelunasanHutangMasuk       float64               `json:"pelunasan_hutang_masuk"`
+	TarikTunaiKeluar           float64               `json:"tarik_tunai_keluar"`
+	OmsetAnggota               float64               `json:"omset_anggota"`
+	OmsetUmum                  float64               `json:"omset_umum"`
+	AvgTransaksi               float64               `json:"avg_transaksi"`
+	TotalSaldoAnggota          float64               `json:"total_saldo_anggota"`
+	TotalShuAnggota            float64               `json:"total_shu_anggota"`
+	TotalPiutangBeredar        float64               `json:"total_piutang_beredar"`
+	JaminanPerAnggota          float64               `json:"jaminan_per_anggota"`
+	PiutangTanpaJaminan        float64               `json:"piutang_tanpa_jaminan"`
+	TransaksiPendingCount      int                   `json:"transaksi_pending_count"`
+	TransaksiPendingNominal    float64               `json:"transaksi_pending_nominal"`
+	RasioEksposurPiutangPersen float64               `json:"rasio_eksposur_piutang_persen"`
+	AnalisisKesehatan          *AnalisisKesehatanDTO `json:"analisis_kesehatan,omitempty"`
 }
 
 type LaporanTransaksiDetailDTO struct {

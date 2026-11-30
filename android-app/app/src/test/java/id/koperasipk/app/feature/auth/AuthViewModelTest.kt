@@ -11,6 +11,7 @@ import id.koperasipk.app.core.network.LoginRequest
 import id.koperasipk.app.core.network.LoginResponse
 import id.koperasipk.app.core.network.MeResponse
 import id.koperasipk.app.core.network.ResetPasswordRequest
+import id.koperasipk.app.core.network.UpdateContactRequest
 import id.koperasipk.app.core.network.UserDto
 import id.koperasipk.app.testing.ApiTestFactory
 import id.koperasipk.app.testing.MainDispatcherRule
@@ -234,5 +235,8 @@ class AuthViewModelTest {
             resetCalls++
             return resetHandler(request)
         }
+
+        override suspend fun updateContact(request: UpdateContactRequest): MeResponse =
+            MeResponse(success = true)
     }
 }

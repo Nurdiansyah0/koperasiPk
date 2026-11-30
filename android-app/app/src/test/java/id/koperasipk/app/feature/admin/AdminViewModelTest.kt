@@ -66,19 +66,6 @@ class AdminDashboardViewModelTest {
     }
 
     @Test
-    fun `auto-pkm confirm does NOT fire second job while first still active`() = runTest {
-        val repo = FakeAdminRepository()
-        val vm = AdminDashboardViewModel(repo)
-        advanceUntilIdle()
-        vm.onEvent(AdminDashboardEvent.RequestAutoPkm)
-        vm.onEvent(AdminDashboardEvent.ConfirmAutoPkm)
-        vm.onEvent(AdminDashboardEvent.ConfirmAutoPkm) // second press — guard should block
-        advanceUntilIdle()
-        // autoPkmResult called only once
-        assertEquals("PKM dihitung otomatis", repo.autoPkmResult.let { (it as ApiResult.Success).data })
-    }
-
-    @Test
     fun `refresh does not set isLoading if data already present`() = runTest {
         val repo = FakeAdminRepository().apply {
             dashboardResult = ApiResult.Success(AdminDashboardResponse(success = true))

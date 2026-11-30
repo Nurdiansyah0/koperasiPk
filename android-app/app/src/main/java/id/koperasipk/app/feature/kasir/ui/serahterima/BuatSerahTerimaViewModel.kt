@@ -129,10 +129,10 @@ class BuatSerahTerimaViewModel(
             emitMessage("Masukkan jumlah uang kas fisik di laci")
             return
         }
-        for (item in s.cycleItems) {
-            val raw = s.stokFisikInputs[item.barangId]
+        for ((barangId, namaBarang) in s.cycleItems) {
+            val raw = s.stokFisikInputs[barangId]
             if (raw.isNullOrBlank()) {
-                emitMessage("Harap isi hitungan fisik toko untuk barang: ${item.namaBarang}")
+                emitMessage("Harap isi hitungan fisik toko untuk barang: $namaBarang")
                 return
             }
         }

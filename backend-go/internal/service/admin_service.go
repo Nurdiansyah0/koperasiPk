@@ -175,3 +175,10 @@ func (s *AdminService) ToggleApiKey(id int) (*model.ToggleApiKeyDataDTO, bool, e
 func (s *AdminService) DeleteApiKey(id int) (bool, error) {
 	return s.adminRepo.DeleteApiKey(id)
 }
+
+func (s *AdminService) ValidateApiKey(rawKey string) (int, []string, error) {
+	if strings.TrimSpace(rawKey) == "" {
+		return 0, nil, errors.New("Header X-API-KEY wajib disertakan")
+	}
+	return s.adminRepo.ValidateApiKey(rawKey)
+}

@@ -18,7 +18,22 @@ type AdminRepo struct {
 }
 
 func NewAdminRepo(db *sqlx.DB) *AdminRepo {
-	return &AdminRepo{db: db}
+	r := &AdminRepo{db: db}
+	r.ensureBarangGambarColumn()
+	return r
+}
+
+func (r *AdminRepo) ensureBarangGambarColumn() {
+	if r.db == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if r.isSQLite() {
+		_, _ = r.db.ExecContext(ctx, `ALTER TABLE barang ADD COLUMN gambar TEXT NULL`)
+	} else {
+		_, _ = r.db.ExecContext(ctx, `ALTER TABLE barang ADD COLUMN gambar LONGTEXT NULL`)
+	}
 }
 
 func (r *AdminRepo) isSQLite() bool {
@@ -271,6 +286,16 @@ func (r *AdminRepo) GetDashboardStats() (*model.AdminDashboardResponse, error) {
 		   OR (tgl_kadaluarsa_gudang IS NOT NULL AND tgl_kadaluarsa_gudang != '' AND tgl_kadaluarsa_gudang >= ? AND tgl_kadaluarsa_gudang <= ? AND stok_gudang > 0)
 	`, todayDate, in30DaysDate, todayDate, in30DaysDate)
 
+	// 8. Pending Transaksi (eksposur pesanan berjalan)
+	var tp struct {
+		PendingCount   int     `db:"pending_count"`
+		PendingNominal float64 `db:"pending_nominal"`
+	}
+	_ = r.db.GetContext(ctx, &tp, `
+		SELECT COUNT(*) as pending_count, COALESCE(SUM(total_harga), 0) as pending_nominal
+		FROM transaksi WHERE status = 'pending'
+	`)
+
 	return &model.AdminDashboardResponse{
 		Success:                 true,
 		TotalAnggota:            as.TotalAnggota,
@@ -291,6 +316,8 @@ func (r *AdminRepo) GetDashboardStats() (*model.AdminDashboardResponse, error) {
 		TotalRestockBulanIni:    totalRestockBulan,
 		ExpiredCount:            expiredCount,
 		NearExpiryCount:         nearExpiryCount,
+		TransaksiPendingCount:   tp.PendingCount,
+		TransaksiPendingNominal: tp.PendingNominal,
 	}, nil
 }
 
@@ -302,6 +329,7 @@ func (r *AdminRepo) GetBarang() ([]model.AdminBarangDTO, error) {
 	type Row struct {
 		BarangID            int      `db:"barang_id"`
 		NamaBarang          string   `db:"nama_barang"`
+		Gambar              *string  `db:"gambar"`
 		Stok                int      `db:"stok"`
 		StokToko            int      `db:"stok_toko"`
 		StokGudang          int      `db:"stok_gudang"`
@@ -317,6 +345,7 @@ func (r *AdminRepo) GetBarang() ([]model.AdminBarangDTO, error) {
 	var rows []Row
 	err := r.db.SelectContext(ctx, &rows, `
 		SELECT barang_id, COALESCE(nama_barang, '') as nama_barang,
+		       gambar,
 		       COALESCE(stok, 0) as stok,
 		       COALESCE(stok_toko, 0) as stok_toko,
 		       COALESCE(stok_gudang, 0) as stok_gudang,
@@ -346,6 +375,7 @@ func (r *AdminRepo) GetBarang() ([]model.AdminBarangDTO, error) {
 		list = append(list, model.AdminBarangDTO{
 			BarangID:             row.BarangID,
 			NamaBarang:           row.NamaBarang,
+			Gambar:               row.Gambar,
 			Stok:                 row.Stok,
 			StokToko:             &st,
 			StokGudang:           &sg,
@@ -399,9 +429,9 @@ func (r *AdminRepo) TambahBarang(req *model.TambahBarangRequest) error {
 	keuntungan := req.HargaJual - req.HargaModal
 
 	_, err := r.db.ExecContext(ctx, `
-		INSERT INTO barang (nama_barang, stok, stok_toko, stok_gudang, tgl_kadaluarsa_toko, tgl_kadaluarsa_gudang, pkm, harga_modal, harga_jual, keuntungan, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-	`, req.NamaBarang, totalStok, stokToko, stokGudang, nullIfBlank(req.TglKadaluarsaToko), nullIfBlank(req.TglKadaluarsaGudang), pkm, req.HargaModal, req.HargaJual, keuntungan)
+		INSERT INTO barang (nama_barang, gambar, stok, stok_toko, stok_gudang, tgl_kadaluarsa_toko, tgl_kadaluarsa_gudang, pkm, harga_modal, harga_jual, keuntungan, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+	`, req.NamaBarang, nullIfBlank(req.Gambar), totalStok, stokToko, stokGudang, nullIfBlank(req.TglKadaluarsaToko), nullIfBlank(req.TglKadaluarsaGudang), pkm, req.HargaModal, req.HargaJual, keuntungan)
 	return err
 }
 
@@ -411,6 +441,7 @@ func (r *AdminRepo) UpdateBarang(req *model.UpdateBarangRequest) (bool, error) {
 	defer cancel()
 
 	var existing struct {
+		Gambar              *string  `db:"gambar"`
 		Pkm                 *int     `db:"pkm"`
 		HargaModal          float64  `db:"harga_modal"`
 		HargaJual           float64  `db:"harga_jual"`
@@ -418,7 +449,7 @@ func (r *AdminRepo) UpdateBarang(req *model.UpdateBarangRequest) (bool, error) {
 		TglKadaluarsaGudang *string  `db:"tgl_kadaluarsa_gudang"`
 	}
 	err := r.db.GetContext(ctx, &existing, `
-		SELECT pkm, COALESCE(harga_modal, 0) as harga_modal, COALESCE(harga_jual, 0) as harga_jual,
+		SELECT gambar, pkm, COALESCE(harga_modal, 0) as harga_modal, COALESCE(harga_jual, 0) as harga_jual,
 		       tgl_kadaluarsa_toko, tgl_kadaluarsa_gudang
 		FROM barang WHERE barang_id = ?
 	`, req.BarangID)
@@ -447,6 +478,16 @@ func (r *AdminRepo) UpdateBarang(req *model.UpdateBarangRequest) (bool, error) {
 	}
 	keuntungan := hargaJual - hargaModal
 
+	gambar := existing.Gambar
+	if req.Gambar != nil {
+		if strings.TrimSpace(*req.Gambar) == "" {
+			gambar = nil
+		} else {
+			trimmed := strings.TrimSpace(*req.Gambar)
+			gambar = &trimmed
+		}
+	}
+
 	tglToko := existing.TglKadaluarsaToko
 	if req.TglKadaluarsaToko != nil {
 		if strings.TrimSpace(*req.TglKadaluarsaToko) == "" {
@@ -466,10 +507,10 @@ func (r *AdminRepo) UpdateBarang(req *model.UpdateBarangRequest) (bool, error) {
 
 	_, err = r.db.ExecContext(ctx, `
 		UPDATE barang
-		SET nama_barang = ?, pkm = ?, harga_modal = ?, harga_jual = ?, keuntungan = ?,
+		SET nama_barang = ?, gambar = ?, pkm = ?, harga_modal = ?, harga_jual = ?, keuntungan = ?,
 		    tgl_kadaluarsa_toko = ?, tgl_kadaluarsa_gudang = ?, updated_at = CURRENT_TIMESTAMP
 		WHERE barang_id = ?
-	`, req.NamaBarang, pkm, hargaModal, hargaJual, keuntungan, tglToko, tglGudang, req.BarangID)
+	`, req.NamaBarang, gambar, pkm, hargaModal, hargaJual, keuntungan, tglToko, tglGudang, req.BarangID)
 	return true, err
 }
 
@@ -541,10 +582,11 @@ func (r *AdminRepo) RestockBarang(adminID int, req *model.RestockBarangRequest) 
 		catatan = fmt.Sprintf("%s [Alokasi: %s]", strings.TrimSpace(*req.Catatan), alokasi)
 	}
 
+	nowStr := nowWIBString()
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO riwayat_restock (barang_id, admin_id, jumlah_tambah, harga_beli_satuan, total_biaya, sumber_dana, tanggal_kadaluarsa, catatan, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-	`, req.BarangID, adminID, req.JumlahTambah, req.HargaBeliSatuan, totalBiaya, req.SumberDana, tglExpired, catatan)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, req.BarangID, adminID, req.JumlahTambah, req.HargaBeliSatuan, totalBiaya, req.SumberDana, tglExpired, catatan, nowStr, nowStr)
 	if err != nil {
 		return nil, err
 	}
@@ -678,10 +720,11 @@ func (r *AdminRepo) BulkRestock(adminID int, req *model.BulkRestockRequest) (*mo
 			itemNote += " - " + globalNote
 		}
 
+		nowStr := nowWIBString()
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO riwayat_restock (barang_id, admin_id, jumlah_tambah, harga_beli_satuan, total_biaya, sumber_dana, tanggal_kadaluarsa, catatan, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-		`, item.BarangID, adminID, item.JumlahTambah, item.HargaBeliSatuan, totalBiaya, req.SumberDana, tglExpired, itemNote)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`, item.BarangID, adminID, item.JumlahTambah, item.HargaBeliSatuan, totalBiaya, req.SumberDana, tglExpired, itemNote, nowStr, nowStr)
 		if err != nil {
 			return nil, err
 		}

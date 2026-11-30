@@ -55,6 +55,10 @@ data class DashboardKasirDto(
     @SerialName("total_transaksi_dilayani") val totalTransaksiDilayani: Int = 0,
     @Serializable(with = FlexibleDoubleSerializer::class)
     @SerialName("saldo_kas") val saldoKas: Double = 0.0,
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val shu: Double = 0.0,
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    @SerialName("shu_bulan_ini") val shuBulanIni: Double = 0.0,
     @Serializable(with = FlexibleIntSerializer::class)
     @SerialName("pending_serah_terima") val pendingSerahTerima: Int = 0,
     @Serializable(with = FlexibleIntSerializer::class)
@@ -305,6 +309,18 @@ data class LatestOrderDto(
 )
 
 @Serializable
+data class LatestAlertDto(
+    @SerialName("alert_type") val alertType: String = "pesanan",
+    @Serializable(with = FlexibleIntSerializer::class)
+    @SerialName("ref_id") val refId: Int = 0,
+    val title: String = "",
+    val subtitle: String = "",
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val amount: Double = 0.0,
+    @SerialName("created_at") val createdAt: String? = null,
+)
+
+@Serializable
 data class LatestPendingOrdersResponse(
     val success: Boolean = false,
     @Serializable(with = FlexibleBooleanSerializer::class)
@@ -313,6 +329,7 @@ data class LatestPendingOrdersResponse(
     @SerialName("pending_count") val pendingCount: Int = 0,
     @SerialName("latest_order") val latestOrder: LatestOrderDto? = null,
     val orders: List<LatestOrderDto> = emptyList(),
+    @SerialName("latest_alerts") val latestAlerts: List<LatestAlertDto> = emptyList(),
     @Serializable(with = FlexibleNullableDoubleSerializer::class)
     @SerialName("server_timestamp") val serverTimestamp: Double? = null,
 )
@@ -336,6 +353,7 @@ data class PembayaranHutangDto(
     @Serializable(with = FlexibleDoubleSerializer::class)
     val nominal: Double = 0.0,
     val status: String = "pending",
+    @SerialName("metode_pembayaran") val metodePembayaran: String = "",
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("nama_kasir") val namaKasir: String? = null,
 )

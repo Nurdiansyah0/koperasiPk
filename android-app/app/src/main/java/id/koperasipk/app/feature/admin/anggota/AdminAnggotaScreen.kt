@@ -1,37 +1,40 @@
 package id.koperasipk.app.feature.admin.anggota
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
-import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PersonAdd
-import androidx.compose.material.icons.rounded.Savings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,29 +45,40 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.koperasipk.app.core.common.CurrencyFormatter
+import id.koperasipk.app.core.designsystem.BadgeVariant
 import id.koperasipk.app.core.designsystem.BrandEmeraldDark
+import id.koperasipk.app.core.designsystem.BrandNavy
+import id.koperasipk.app.core.designsystem.BrandSlate
 import id.koperasipk.app.core.designsystem.ConfirmDialog
 import id.koperasipk.app.core.designsystem.EmptyState
 import id.koperasipk.app.core.designsystem.ErrorState
+import id.koperasipk.app.core.designsystem.FilterChipBar
+import id.koperasipk.app.core.designsystem.KoperasiBottomSheet
 import id.koperasipk.app.core.designsystem.KoperasiPullToRefreshBox
 import id.koperasipk.app.core.designsystem.KoperasiTopBar
 import id.koperasipk.app.core.designsystem.LoadingState
-import id.koperasipk.app.core.designsystem.RupiahTextField
-import id.koperasipk.app.core.designsystem.StatCard
+import id.koperasipk.app.core.designsystem.StatusBadge
+import id.koperasipk.app.feature.admin.data.AdminAnggotaDto
 import id.koperasipk.app.feature.admin.ui.AdminPaginationFooter
 import id.koperasipk.app.feature.admin.ui.AdminSearchField
 import id.koperasipk.app.feature.admin.ui.AdminSurfaceCard
@@ -109,7 +123,7 @@ fun AdminAnggotaScreen(
     )
 
     state.userForm?.let { form ->
-        UserCrudDialog(
+        UserCrudBottomSheet(
             form = form,
             isSubmitting = state.isSubmitting,
             onUpdate = { viewModel.onEvent(AdminAnggotaEvent.UpdateUserForm(it)) },
@@ -118,118 +132,71 @@ fun AdminAnggotaScreen(
         )
     }
 
-    state.resetPasswordForm?.let { form ->
-        AlertDialog(
-            onDismissRequest = { if (!state.isSubmitting) viewModel.onEvent(AdminAnggotaEvent.DismissResetPassword) },
-            title = { Text("Reset Password User") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "User: ${form.target.displayName} (@${form.target.username}). Semua sesi aktif akan keluar.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OutlinedTextField(
-                        value = form.newPassword,
-                        onValueChange = { viewModel.onEvent(AdminAnggotaEvent.UpdateResetPasswordForm(form.copy(newPassword = it))) },
-                        label = { Text("Password Baru (min. 6 karakter)") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = form.confirmPassword,
-                        onValueChange = { viewModel.onEvent(AdminAnggotaEvent.UpdateResetPasswordForm(form.copy(confirmPassword = it))) },
-                        label = { Text("Konfirmasi Password Baru") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-            confirmButton = {
-                Button(onClick = { viewModel.onEvent(AdminAnggotaEvent.RequestConfirmReset) }, enabled = !state.isSubmitting) {
-                    Text("Reset Password")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { viewModel.onEvent(AdminAnggotaEvent.DismissResetPassword) }, enabled = !state.isSubmitting) {
-                    Text("Batal")
-                }
-            },
-        )
-    }
-
-    state.cairkanShuForm?.let { form ->
-        AlertDialog(
-            onDismissRequest = { if (!state.isSubmitting) viewModel.onEvent(AdminAnggotaEvent.DismissCairkanShu) },
-            title = { Text("Pencairan SHU ke Saldo") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "${form.target.displayName} • SHU Tersedia: ${CurrencyFormatter.format(form.target.shu)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    RupiahTextField(
-                        value = form.nominalDigits,
-                        onValueChange = { raw ->
-                            val max = form.target.shu.toLong().coerceAtLeast(0L)
-                            val clamped = raw.toLongOrNull()?.coerceAtMost(max)?.toString().orEmpty()
-                            viewModel.onEvent(AdminAnggotaEvent.UpdateCairkanShuForm(form.copy(nominalDigits = clamped)))
-                        },
-                        label = "Nominal Pencairan",
-                        supportingText = "Otomatis ditambahkan ke saldo belanja anggota",
-                    )
-                }
-            },
-            confirmButton = {
-                Button(onClick = { viewModel.onEvent(AdminAnggotaEvent.SubmitCairkanShu) }, enabled = !state.isSubmitting) {
-                    Text(if (state.isSubmitting) "Memproses..." else "Konfirmasi Pencairan")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { viewModel.onEvent(AdminAnggotaEvent.DismissCairkanShu) }, enabled = !state.isSubmitting) {
-                    Text("Batal")
-                }
-            },
+    val resetForm = state.resetPasswordForm
+    if (resetForm != null && !state.confirmResetPending) {
+        ResetPasswordBottomSheet(
+            form = resetForm,
+            isSubmitting = state.isSubmitting,
+            onUpdate = { viewModel.onEvent(AdminAnggotaEvent.UpdateResetPasswordForm(it)) },
+            onDismiss = { viewModel.onEvent(AdminAnggotaEvent.DismissResetPassword) },
+            onRequestConfirm = { viewModel.onEvent(AdminAnggotaEvent.RequestConfirmReset) },
         )
     }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            KoperasiTopBar(
-                title = "Data Anggota & User",
-                subtitle = "${state.totalAnggota} anggota terdaftar",
-            )
+            KoperasiTopBar(title = "Anggota & User")
         },
         floatingActionButton = {
-            FloatingActionButton(
+            ExtendedFloatingActionButton(
                 onClick = { viewModel.onEvent(AdminAnggotaEvent.OpenAddOrEditUser(null)) },
-                containerColor = MaterialTheme.colorScheme.primary,
-            ) {
-                Icon(Icons.Rounded.PersonAdd, contentDescription = "Tambah User")
-            }
+                containerColor = BrandNavy,
+                contentColor = Color.White,
+                shape = RoundedCornerShape(16.dp),
+                icon = { Icon(Icons.Rounded.PersonAdd, contentDescription = null) },
+                text = { Text("Tambah Anggota", fontWeight = FontWeight.SemiBold) },
+            )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
+        val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         when {
-            state.isLoading && state.items.isEmpty() -> {
-                LoadingState(
-                    message = "Memuat data anggota koperasi...",
-                    modifier = Modifier.padding(innerPadding),
-                )
-            }
-            state.errorMessage != null && state.items.isEmpty() -> {
-                ErrorState(
-                    message = state.errorMessage.orEmpty(),
-                    onRetry = { viewModel.onEvent(AdminAnggotaEvent.Load) },
-                    modifier = Modifier.padding(innerPadding),
-                )
-            }
+            state.isLoading && state.items.isEmpty() -> LoadingState(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                message = "Memuat daftar anggota...",
+            )
+
+            state.errorMessage != null && state.items.isEmpty() -> ErrorState(
+                message = state.errorMessage.orEmpty(),
+                onRetry = { viewModel.onEvent(AdminAnggotaEvent.Load) },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            )
+
             else -> {
+                val filterAllLabel = "Semua (${state.totalAnggota})"
+                val filterDebtLabel = "Berhutang (${state.anggotaBerhutang})"
+                val filterSaldoLabel = "Bersaldo (${state.anggotaAktifSaldo})"
+                val filterStaffLabel = "Pengurus/Kasir (${state.pengurusKasirCount})"
+                val filterOptions = listOf(
+                    filterAllLabel,
+                    filterDebtLabel,
+                    filterSaldoLabel,
+                    filterStaffLabel,
+                )
+                val selectedFilterLabel = when (state.filterTab) {
+                    AnggotaFilterTab.ALL -> filterAllLabel
+                    AnggotaFilterTab.BERHUTANG -> filterDebtLabel
+                    AnggotaFilterTab.BERSALDO -> filterSaldoLabel
+                    AnggotaFilterTab.PENGURUS_KASIR -> filterStaffLabel
+                }
+
                 KoperasiPullToRefreshBox(
                     isRefreshing = state.isRefreshing,
                     onRefresh = { viewModel.onEvent(AdminAnggotaEvent.Refresh) },
@@ -239,47 +206,19 @@ fun AdminAnggotaScreen(
                 ) {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 88.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 12.dp,
+                            bottom = 92.dp + navBottomPadding,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        item(key = "anggota_kpi_1") {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                StatCard(
-                                    title = "Total Anggota",
-                                    value = "${state.totalAnggota} orang",
-                                    icon = Icons.Rounded.Groups,
-                                    accentColor = Color(0xFF1D4ED8),
-                                    modifier = Modifier.weight(1f),
-                                )
-                                StatCard(
-                                    title = "Memiliki Saldo",
-                                    value = "${state.anggotaAktifSaldo} anggota",
-                                    icon = Icons.Rounded.AccountBalanceWallet,
-                                    accentColor = BrandEmeraldDark,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                        item(key = "anggota_kpi_2") {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                StatCard(
-                                    title = "Memiliki Hutang",
-                                    value = "${state.anggotaBerhutang} anggota",
-                                    icon = Icons.Rounded.CreditCard,
-                                    accentColor = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                StatCard(
-                                    title = "Rata-rata Saldo",
-                                    value = CurrencyFormatter.format(state.rataRataSaldo),
-                                    icon = Icons.Rounded.Savings,
-                                    accentColor = Color(0xFF4338CA),
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
+                        item {
+                            AnggotaCompactSummaryCard(state = state)
                         }
 
-                        item(key = "search_anggota") {
+                        item {
                             AdminSearchField(
                                 query = state.searchQuery,
                                 onQueryChange = { viewModel.onEvent(AdminAnggotaEvent.SearchChanged(it)) },
@@ -287,91 +226,48 @@ fun AdminAnggotaScreen(
                             )
                         }
 
+                        item {
+                            FilterChipBar(
+                                options = filterOptions,
+                                selected = selectedFilterLabel,
+                                onSelect = { selected ->
+                                    val nextTab = when {
+                                        selected.startsWith("Berhutang") -> AnggotaFilterTab.BERHUTANG
+                                        selected.startsWith("Bersaldo") -> AnggotaFilterTab.BERSALDO
+                                        selected.startsWith("Pengurus/Kasir") -> AnggotaFilterTab.PENGURUS_KASIR
+                                        else -> AnggotaFilterTab.ALL
+                                    }
+                                    viewModel.onEvent(AdminAnggotaEvent.FilterChanged(nextTab))
+                                },
+                            )
+                        }
+
                         if (state.pagedItems.isEmpty()) {
-                            item(key = "empty_anggota") {
+                            item {
                                 EmptyState(
-                                    title = "Tidak ada anggota ditemukan",
-                                    description = "Coba sesuaikan kata kunci pencarian.",
-                                    icon = Icons.Rounded.Groups,
-                                    modifier = Modifier.height(240.dp),
+                                    title = "Tidak ada anggota",
+                                    description = if (state.searchQuery.isNotBlank() || state.filterTab != AnggotaFilterTab.ALL) {
+                                        "Tidak ada anggota yang cocok dengan filter atau pencarian saat ini."
+                                    } else {
+                                        "Belum ada akun anggota terdaftar."
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 24.dp),
                                 )
                             }
                         } else {
-                            items(
-                                items = state.pagedItems,
-                                key = { it.anggotaId },
-                            ) { item ->
-                                AdminSurfaceCard {
-                                    Column(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = item.displayName,
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                                Text(
-                                                    text = "@${item.username} • User #${item.userId}",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                            Row {
-                                                IconButton(onClick = { viewModel.onEvent(AdminAnggotaEvent.OpenResetPassword(item)) }) {
-                                                    Icon(Icons.Rounded.Key, contentDescription = "Reset Password")
-                                                }
-                                                IconButton(onClick = { viewModel.onEvent(AdminAnggotaEvent.OpenAddOrEditUser(item)) }) {
-                                                    Icon(Icons.Rounded.Edit, contentDescription = "Edit User")
-                                                }
-                                                IconButton(onClick = { viewModel.onEvent(AdminAnggotaEvent.RequestDeleteUser(item)) }) {
-                                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Hapus User", tint = MaterialTheme.colorScheme.error)
-                                                }
-                                            }
-                                        }
-
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            MiniAmountTile(label = "Saldo", amount = item.saldo, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-                                            MiniAmountTile(
-                                                label = "Hutang",
-                                                amount = item.hutang,
-                                                color = if (item.hutang > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            MiniAmountTile(
-                                                label = "SHU",
-                                                amount = item.shu,
-                                                color = if (item.shu > 0) BrandEmeraldDark else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                        }
-
-                                        if (item.shu > 0.0) {
-                                            OutlinedButton(
-                                                onClick = { viewModel.onEvent(AdminAnggotaEvent.OpenCairkanShu(item)) },
-                                                shape = RoundedCornerShape(10.dp),
-                                                modifier = Modifier.fillMaxWidth(),
-                                            ) {
-                                                Text("Cairkan SHU ke Saldo")
-                                            }
-                                        }
-                                    }
-                                }
+                            items(state.pagedItems, key = { "${it.userId}-${it.anggotaId}" }) { item ->
+                                AnggotaItemCard(
+                                    item = item,
+                                    onEdit = { viewModel.onEvent(AdminAnggotaEvent.OpenAddOrEditUser(item)) },
+                                    onResetPassword = { viewModel.onEvent(AdminAnggotaEvent.OpenResetPassword(item)) },
+                                    onDelete = { viewModel.onEvent(AdminAnggotaEvent.RequestDeleteUser(item)) },
+                                )
                             }
 
                             if (state.totalPages > 1) {
-                                item(key = "pagination_anggota") {
+                                item {
                                     AdminPaginationFooter(
                                         currentPage = state.currentPage,
                                         totalPages = state.totalPages,
@@ -390,96 +286,467 @@ fun AdminAnggotaScreen(
 }
 
 @Composable
-private fun MiniAmountTile(
-    label: String,
-    amount: Double,
-    color: Color,
-    modifier: Modifier = Modifier,
+private fun AnggotaCompactSummaryCard(
+    state: AdminAnggotaUiState,
 ) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-    ) {
+    AdminSurfaceCard {
         Column(
-            modifier = Modifier.padding(8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
-                text = CurrencyFormatter.format(amount),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = color,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "TOTAL ANGGOTA TERDAFTAR",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.6.sp,
+                    )
+                    Text(
+                        text = "${state.totalAnggota} Orang",
+                        style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                StatusBadge(
+                    text = "${state.pengurusKasirCount} Pengurus/Kasir",
+                    variant = BadgeVariant.INFO,
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "Memiliki Saldo",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "${state.anggotaAktifSaldo} orang",
+                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.Bold,
+                        color = BrandEmeraldDark,
+                    )
+                }
+
+                VerticalDivider(
+                    modifier = Modifier
+                        .height(32.dp)
+                        .padding(horizontal = 12.dp),
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                )
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "Memiliki Hutang",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "${state.anggotaBerhutang} orang",
+                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.Bold,
+                        color = if (state.anggotaBerhutang > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun UserCrudDialog(
+private fun AnggotaItemCard(
+    item: AdminAnggotaDto,
+    onEdit: () -> Unit,
+    onResetPassword: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val initials = remember(item.displayName) { computeInitials(item.displayName) }
+    val roleVariant = when (item.role.lowercase()) {
+        "admin", "pengurus" -> BadgeVariant.PURPLE
+        "kasir" -> BadgeVariant.INFO
+        else -> BadgeVariant.DEFAULT
+    }
+
+    AdminSurfaceCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(BrandNavy, BrandSlate))),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = initials,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = item.displayName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "@${item.username.ifBlank { "-" }}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        StatusBadge(
+                            text = item.role.uppercase().ifBlank { "ANGGOTA" },
+                            variant = roleVariant,
+                        )
+                    }
+                }
+
+                Box {
+                    IconButton(onClick = { menuExpanded = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "Aksi akun",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Edit Profil & Role") },
+                            leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onEdit()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Reset Password") },
+                            leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onResetPassword()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "Hapus Akun",
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Rounded.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onDelete()
+                            },
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MiniAmountTile(
+                        label = "Saldo",
+                        amount = CurrencyFormatter.format(item.saldo),
+                        valueColor = if (item.saldo > 0.0) BrandEmeraldDark else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    VerticalDivider(
+                        modifier = Modifier
+                            .height(28.dp)
+                            .padding(horizontal = 6.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                    )
+                    MiniAmountTile(
+                        label = "Hutang",
+                        amount = CurrencyFormatter.format(item.hutang),
+                        valueColor = if (item.hutang > 0.0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    VerticalDivider(
+                        modifier = Modifier
+                            .height(28.dp)
+                            .padding(horizontal = 6.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                    )
+                    MiniAmountTile(
+                        label = "SHU",
+                        amount = CurrencyFormatter.format(item.shu),
+                        valueColor = if (item.shu > 0.0) BrandNavy else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniAmountTile(
+    label: String,
+    amount: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = amount,
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.Bold,
+            color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun computeInitials(name: String): String {
+    val parts = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+    return when {
+        parts.isEmpty() -> "?"
+        parts.size == 1 -> parts.first().take(2).uppercase()
+        else -> "${parts[0].first()}${parts[1].first()}".uppercase()
+    }
+}
+
+@Composable
+private fun UserCrudBottomSheet(
     form: UserCrudFormState,
     isSubmitting: Boolean,
     onUpdate: (UserCrudFormState) -> Unit,
     onDismiss: () -> Unit,
     onSubmit: () -> Unit,
 ) {
-    AlertDialog(
+    KoperasiBottomSheet(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
-        title = { Text(if (form.isEditing) "Edit User & Anggota" else "Tambah User Baru") },
-        text = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+        title = if (form.isEditing) "Edit Anggota & User" else "Tambah Anggota / User",
+        subtitle = if (form.isEditing) {
+            "Perbarui profil, username, atau hak akses akun."
+        } else {
+            "Buat akun baru untuk anggota, kasir, atau admin koperasi."
+        },
+        footer = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                OutlinedTextField(
-                    value = form.username,
-                    onValueChange = { onUpdate(form.copy(username = it)) },
-                    label = { Text("Username") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = form.namaLengkap,
-                    onValueChange = { onUpdate(form.copy(namaLengkap = it)) },
-                    label = { Text("Nama Lengkap Anggota") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text("Peran Utama (Role)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                OutlinedButton(
+                    onClick = onDismiss,
+                    enabled = !isSubmitting,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
                 ) {
-                    listOf("anggota", "kasir", "pengurus", "admin").forEach { role ->
-                        FilterChip(
-                            selected = form.role == role,
-                            onClick = { onUpdate(form.copy(role = role)) },
-                            label = { Text(role.replaceFirstChar { it.uppercase() }) },
-                        )
-                    }
+                    Text("Batal")
                 }
-                OutlinedTextField(
-                    value = form.password,
-                    onValueChange = { onUpdate(form.copy(password = it)) },
-                    label = { Text(if (form.isEditing) "Password Baru (opsional)" else "Password (min. 6 karakter)") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                Button(
+                    onClick = onSubmit,
+                    enabled = !isSubmitting,
+                    modifier = Modifier.weight(1.4f),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandNavy),
+                ) {
+                    if (isSubmitting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = Color.White,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(if (form.isEditing) "Simpan Perubahan" else "Buat Akun")
+                }
+            }
+        },
+    ) {
+        OutlinedTextField(
+            value = form.namaLengkap,
+            onValueChange = { onUpdate(form.copy(namaLengkap = it)) },
+            label = { Text("Nama Lengkap") },
+            singleLine = true,
+            enabled = !isSubmitting,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        OutlinedTextField(
+            value = form.username,
+            onValueChange = { onUpdate(form.copy(username = it.trim())) },
+            label = { Text("Username") },
+            singleLine = true,
+            enabled = !isSubmitting,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        OutlinedTextField(
+            value = form.password,
+            onValueChange = { onUpdate(form.copy(password = it)) },
+            label = {
+                Text(if (form.isEditing) "Password Baru (opsional, min. 6)" else "Password (min. 6 karakter)")
+            },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true,
+            enabled = !isSubmitting,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = "Role Akun",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = form.role == "anggota",
+                    onClick = { onUpdate(form.copy(role = "anggota")) },
+                    label = { Text("Anggota") },
+                )
+                FilterChip(
+                    selected = form.role == "kasir",
+                    onClick = { onUpdate(form.copy(role = "kasir")) },
+                    label = { Text("Kasir") },
+                )
+                FilterChip(
+                    selected = form.role == "admin",
+                    onClick = { onUpdate(form.copy(role = "admin")) },
+                    label = { Text("Admin") },
                 )
             }
-        },
-        confirmButton = {
-            Button(onClick = onSubmit, enabled = !isSubmitting) {
-                Text(if (isSubmitting) "Menyimpan..." else "Simpan")
+        }
+    }
+}
+
+@Composable
+private fun ResetPasswordBottomSheet(
+    form: ResetPasswordFormState,
+    isSubmitting: Boolean,
+    onUpdate: (ResetPasswordFormState) -> Unit,
+    onDismiss: () -> Unit,
+    onRequestConfirm: () -> Unit,
+) {
+    KoperasiBottomSheet(
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
+        title = "Reset Password User",
+        subtitle = "${form.target.displayName} (@${form.target.username}) • Semua sesi aktif akan keluar.",
+        footer = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    enabled = !isSubmitting,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text("Batal")
+                }
+                Button(
+                    onClick = onRequestConfirm,
+                    enabled = !isSubmitting,
+                    modifier = Modifier.weight(1.4f),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) {
+                    Text("Lanjut Reset")
+                }
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !isSubmitting) { Text("Batal") }
-        },
-    )
+    ) {
+        OutlinedTextField(
+            value = form.newPassword,
+            onValueChange = { onUpdate(form.copy(newPassword = it)) },
+            label = { Text("Password Baru (min. 6 karakter)") },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true,
+            enabled = !isSubmitting,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = form.confirmPassword,
+            onValueChange = { onUpdate(form.copy(confirmPassword = it)) },
+            label = { Text("Konfirmasi Password Baru") },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true,
+            enabled = !isSubmitting,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }

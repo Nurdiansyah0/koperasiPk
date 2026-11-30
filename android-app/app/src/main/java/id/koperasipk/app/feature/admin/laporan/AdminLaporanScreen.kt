@@ -1,8 +1,11 @@
 package id.koperasipk.app.feature.admin.laporan
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -10,37 +13,52 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.automirrored.rounded.TextSnippet
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Receipt
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.automirrored.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,18 +67,28 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.koperasipk.app.core.common.CurrencyFormatter
 import id.koperasipk.app.core.common.DateFormatter
 import id.koperasipk.app.core.designsystem.BadgeVariant
+import id.koperasipk.app.core.designsystem.BrandEmerald
 import id.koperasipk.app.core.designsystem.BrandEmeraldDark
+import id.koperasipk.app.core.designsystem.BrandNavy
+import id.koperasipk.app.core.designsystem.BrandSlate
 import id.koperasipk.app.core.designsystem.ConfirmDialog
 import id.koperasipk.app.core.designsystem.EmptyState
 import id.koperasipk.app.core.designsystem.ErrorState
@@ -80,18 +108,29 @@ import id.koperasipk.app.feature.admin.data.LaporanSummaryDto
 import id.koperasipk.app.feature.admin.data.LaporanTransaksiItemDto
 import id.koperasipk.app.feature.admin.data.LaporanTransaksiResponse
 import id.koperasipk.app.feature.admin.data.PengeluaranDto
+import id.koperasipk.app.feature.admin.data.TransaksiHarianDto
 import id.koperasipk.app.feature.admin.ui.AdminPaginationFooter
 import id.koperasipk.app.feature.admin.ui.AdminSearchField
 import id.koperasipk.app.feature.admin.ui.AdminSurfaceCard
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AdminLaporanScreen(
     viewModel: AdminLaporanViewModel,
     modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showPresetDialog by remember { mutableStateOf(false) }
+    var showShareDialog by remember { mutableStateOf(false) }
+    var isExportingPdf by remember { mutableStateOf(false) }
 
     LaunchedEffect(viewModel) {
         viewModel.effects.collect { effect ->
@@ -199,7 +238,17 @@ fun AdminLaporanScreen(
             KoperasiTopBar(
                 title = "Laporan Keuangan",
                 subtitle = subtitleText,
+                onBack = onBack,
                 actions = {
+                    if (state.report != null) {
+                        IconButton(onClick = { showShareDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = "Bagikan Laporan",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     IconButton(onClick = { viewModel.onEvent(AdminLaporanEvent.OpenFilterDialog) }) {
                         Icon(
                             imageVector = Icons.Rounded.FilterList,
@@ -211,9 +260,6 @@ fun AdminLaporanScreen(
                             },
                         )
                     }
-                    IconButton(onClick = { viewModel.onEvent(AdminLaporanEvent.Refresh) }) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Muat ulang")
-                    }
                 },
             )
         },
@@ -223,34 +269,263 @@ fun AdminLaporanScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                LaporanDatePreset.entries.forEach { preset ->
-                    FilterChip(
-                        selected = state.selectedPreset == preset,
-                        onClick = { viewModel.onEvent(AdminLaporanEvent.SelectPreset(preset)) },
-                        label = { Text(preset.label) },
-                    )
+            if (showShareDialog) {
+                val activeReport = state.report
+                val activeFilterNote = remember(
+                    state.metodeFilter,
+                    state.pembeliFilter,
+                    state.kasirFilter,
+                    state.appliedSearchQuery,
+                    state.kasirNameMap,
+                ) {
+                    buildList {
+                        if (state.metodeFilter != "all") add("Metode=${state.metodeFilter}")
+                        if (state.pembeliFilter != "all") add("Pembeli=${state.pembeliFilter}")
+                        if (state.kasirFilter != "all") {
+                            val kasirId = state.kasirFilter.toIntOrNull()
+                            val kasirName = kasirId?.let { state.kasirNameMap[it] } ?: state.kasirFilter
+                            add("Kasir=$kasirName")
+                        }
+                        if (state.appliedSearchQuery.isNotBlank()) add("Cari=\"${state.appliedSearchQuery}\"")
+                    }.joinToString(", ").ifBlank { null }
                 }
+                AlertDialog(
+                    onDismissRequest = { if (!isExportingPdf) showShareDialog = false },
+                    title = { Text("Bagikan Laporan Keuangan") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = "Periode: $subtitleText",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Surface(
+                                onClick = {
+                                    if (!isExportingPdf && activeReport != null) {
+                                        isExportingPdf = true
+                                        scope.launch {
+                                            try {
+                                                val uri = withContext(Dispatchers.IO) {
+                                                    LaporanShareHelper.generateLaporanPdf(
+                                                        context = context,
+                                                        periodLabel = subtitleText,
+                                                        filterNote = activeFilterNote,
+                                                        report = activeReport,
+                                                    )
+                                                }
+                                                showShareDialog = false
+                                                LaporanShareHelper.sharePdfUri(context, subtitleText, uri)
+                                            } catch (e: Exception) {
+                                                showShareDialog = false
+                                                snackbarHostState.showSnackbar("Gagal membuat PDF: ${e.message ?: "kesalahan sistem"}")
+                                            } finally {
+                                                isExportingPdf = false
+                                            }
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    if (isExportingPdf) {
+                                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PictureAsPdf,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (isExportingPdf) "Menyusun dokumen PDF..." else "Bagikan sebagai PDF",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Text(
+                                            text = "Dokumen A4 resmi (PHU, Arus Kas, SHU & Pengesahan)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+
+                            Surface(
+                                onClick = {
+                                    if (!isExportingPdf && activeReport != null) {
+                                        showShareDialog = false
+                                        LaporanShareHelper.shareText(
+                                            context = context,
+                                            periodLabel = subtitleText,
+                                            filterNote = activeFilterNote,
+                                            report = activeReport,
+                                        )
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.TextSnippet,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Bagikan Ringkasan Teks",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Text(
+                                            text = "Cocok dikirim langsung ke WhatsApp / Telegram",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = { showShareDialog = false },
+                            enabled = !isExportingPdf,
+                        ) {
+                            Text("Tutup")
+                        }
+                    },
+                )
+            }
+
+            if (showPresetDialog) {
+                AlertDialog(
+                    onDismissRequest = { showPresetDialog = false },
+                    title = { Text("Pilih Periode Laporan") },
+                    text = {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            LaporanDatePreset.entries.forEach { preset ->
+                                FilterChip(
+                                    selected = state.selectedPreset == preset,
+                                    onClick = {
+                                        showPresetDialog = false
+                                        viewModel.onEvent(AdminLaporanEvent.SelectPreset(preset))
+                                    },
+                                    label = { Text(preset.label) },
+                                )
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showPresetDialog = false }) {
+                            Text("Tutup")
+                        }
+                    },
+                )
             }
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    onClick = { showPresetDialog = true },
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CalendarMonth,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "${state.selectedPreset.label} • $subtitleText",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Ubah periode",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                if (state.activeFilterCount > 0) {
+                    Surface(
+                        onClick = { viewModel.onEvent(AdminLaporanEvent.ResetFilters) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "${state.activeFilterCount} filter",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Reset filter",
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            PrimaryScrollableTabRow(
+                selectedTabIndex = LaporanTab.entries.indexOf(state.activeTab).coerceAtLeast(0),
+                edgePadding = 16.dp,
+                containerColor = MaterialTheme.colorScheme.surface,
             ) {
                 LaporanTab.entries.forEach { tab ->
-                    FilterChip(
+                    Tab(
                         selected = state.activeTab == tab,
                         onClick = { viewModel.onEvent(AdminLaporanEvent.SelectTab(tab)) },
-                        label = { Text(tab.label) },
+                        text = {
+                            Text(
+                                text = tab.label,
+                                fontWeight = if (state.activeTab == tab) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                            )
+                        },
                     )
                 }
             }
@@ -301,24 +576,14 @@ private fun LaporanTabContent(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "hero_kpis") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        StatCard(
-                            title = "Omset Penjualan",
-                            value = CurrencyFormatter.format(summary.totalPendapatan),
-                            subtitle = "${summary.totalTransaksi} struk",
-                            icon = Icons.AutoMirrored.Rounded.TrendingUp,
-                            modifier = Modifier.weight(1f),
-                        )
-                        StatCard(
-                            title = "Laba Bersih",
-                            value = CurrencyFormatter.format(summary.totalLabaBersih),
-                            subtitle = "Laba kotor ${CurrencyFormatter.format(summary.totalLabaKotor)}",
-                            accentColor = if (summary.totalLabaBersih >= 0) BrandEmeraldDark else MaterialTheme.colorScheme.error,
-                            icon = Icons.Rounded.AccountBalance,
-                            modifier = Modifier.weight(1f),
+                    RingkasanPnlHeroCard(summary = summary)
+                }
+
+                if (report.transaksiHarian.isNotEmpty()) {
+                    item(key = "daily_avg_barchart") {
+                        DailyAverageBarChartCard(
+                            items = report.transaksiHarian,
+                            preset = state.selectedPreset,
                         )
                     }
                 }
@@ -336,23 +601,23 @@ private fun LaporanTabContent(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = "Laporan Laba Rugi (Akuntansi)",
+                                text = "Perhitungan Hasil Usaha (PHU)",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                             )
                             HorizontalDivider()
                             KeyValueRow("Pendapatan Kotor (Omset)", CurrencyFormatter.format(summary.totalPendapatan))
-                            KeyValueRow("Harga Pokok Penjualan (HPP)", "- ${CurrencyFormatter.format(summary.totalHpp)}")
+                            KeyValueRow("Harga Pokok Penjualan (HPP)", "(${CurrencyFormatter.format(summary.totalHpp)})")
                             KeyValueRow(
                                 "Laba Kotor (Gross Profit)",
                                 CurrencyFormatter.format(summary.totalLabaKotor),
-                                valueColor = BrandEmeraldDark,
+                                valueColor = if (summary.totalLabaKotor >= 0) BrandEmeraldDark else MaterialTheme.colorScheme.error,
                                 bold = true,
                             )
-                            KeyValueRow("Beban Operasional", "- ${CurrencyFormatter.format(summary.totalBebanOperasional)}")
+                            KeyValueRow("Beban Operasional", "(${CurrencyFormatter.format(summary.totalBebanOperasional)})")
                             HorizontalDivider()
                             KeyValueRow(
-                                "Laba Bersih Usaha",
+                                "Laba / SHU Bersih Usaha",
                                 CurrencyFormatter.format(summary.totalLabaBersih),
                                 valueColor = if (summary.totalLabaBersih >= 0) BrandEmeraldDark else MaterialTheme.colorScheme.error,
                                 bold = true,
@@ -362,16 +627,24 @@ private fun LaporanTabContent(
                 }
 
                 item(key = "arus_kas_card") {
+                    val kasPenjualanRiil = summary.totalCash + summary.totalQr + summary.totalTransfer
                     AdminSurfaceCard {
                         Column(
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = "Arus Kas & Modal Kerja",
+                                text = "Arus Kas Riil & Likuiditas",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                             )
+                            HorizontalDivider()
+                            KeyValueRow("Kas Penjualan (Tunai/QRIS/Transfer)", CurrencyFormatter.format(kasPenjualanRiil))
+                            KeyValueRow("Pelunasan Hutang Masuk", CurrencyFormatter.format(summary.pelunasanHutangMasuk))
+                            KeyValueRow("Pembelian Stok (Restock)", "(${CurrencyFormatter.format(summary.totalPembelianInventory)})")
+                            KeyValueRow("Beban Operasional", "(${CurrencyFormatter.format(summary.totalBebanOperasional)})")
+                            KeyValueRow("Pencairan Tarik Tunai", "(${CurrencyFormatter.format(summary.tarikTunaiKeluar)})")
+                            KeyValueRow("Penyesuaian Kas Historis", CurrencyFormatter.format(summary.historicalCashAdjustment))
                             HorizontalDivider()
                             KeyValueRow(
                                 "Net Cash Flow",
@@ -379,13 +652,25 @@ private fun LaporanTabContent(
                                 valueColor = if (summary.netCashFlow >= 0) BrandEmeraldDark else MaterialTheme.colorScheme.error,
                                 bold = true,
                             )
-                            KeyValueRow("Pembelian Stok (Restock)", CurrencyFormatter.format(summary.totalPembelianInventory))
-                            KeyValueRow("Penyesuaian Kas Historis", CurrencyFormatter.format(summary.historicalCashAdjustment))
-                            KeyValueRow("Estimasi Nilai Persediaan", CurrencyFormatter.format(summary.estimatedInventoryValue))
-                            KeyValueRow("Piutang / Hutang Anggota", CurrencyFormatter.format(summary.totalHutang))
+                            HorizontalDivider()
+                            KeyValueRow("Modal Barang / Persediaan", CurrencyFormatter.format(summary.estimatedInventoryValue))
+                            KeyValueRow("Piutang Beredar (Akumulasi)", CurrencyFormatter.format(summary.totalPiutangBeredar))
+                            KeyValueRow(
+                                "Pesanan Pending (${summary.transaksiPendingCount} trx)",
+                                CurrencyFormatter.format(summary.transaksiPendingNominal),
+                            )
+                            KeyValueRow(
+                                "Rasio Eksposur Piutang",
+                                formatPercent(summary.rasioEksposurPiutangPersen),
+                                valueColor = when {
+                                    summary.rasioEksposurPiutangPersen > 80.0 -> MaterialTheme.colorScheme.error
+                                    summary.rasioEksposurPiutangPersen > 50.0 -> Color(0xFFD97706)
+                                    else -> BrandEmeraldDark
+                                },
+                                bold = true,
+                            )
+                            KeyValueRow("Penjualan Kredit Periode Ini", CurrencyFormatter.format(summary.totalHutang))
                             KeyValueRow("Rata-rata Nilai Struk", CurrencyFormatter.format(summary.avgTransaksi))
-                            KeyValueRow("Omset Anggota", CurrencyFormatter.format(summary.omsetAnggota))
-                            KeyValueRow("Omset Pelanggan Umum", CurrencyFormatter.format(summary.omsetUmum))
                         }
                     }
                 }
@@ -402,9 +687,13 @@ private fun LaporanTabContent(
                                 fontWeight = FontWeight.Bold,
                             )
                             HorizontalDivider()
-                            KeyValueRow("Porsi Anggota (60%)", CurrencyFormatter.format(summary.shuAnggota60), valueColor = BrandEmeraldDark, bold = true)
-                            KeyValueRow("Dana Cadangan (30%)", CurrencyFormatter.format(summary.shuCadangan30))
-                            KeyValueRow("Jasa Pengurus & Kasir (10%)", CurrencyFormatter.format(summary.shuPengurus10))
+                            KeyValueRow("Bagian Anggota (60% Laba Anggota)", CurrencyFormatter.format(summary.shuAnggota60), valueColor = BrandEmeraldDark, bold = true)
+                            KeyValueRow("Jasa Pengurus & Kasir (10% Laba Anggota)", CurrencyFormatter.format(summary.shuPengurus10))
+                            KeyValueRow(
+                                "Dana Cadangan & Laba Non-Anggota",
+                                CurrencyFormatter.format(summary.shuCadangan30),
+                                valueColor = if (summary.shuCadangan30 >= 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+                            )
                         }
                     }
                 }
@@ -1449,4 +1738,400 @@ private fun resolveKasirName(
     item.kasirUsername?.takeIf { it.isNotBlank() }?.let { return it }
     val id = item.kasirId ?: return "System"
     return kasirMap[id] ?: "Kasir #$id"
+}
+
+@Composable
+private fun RingkasanPnlHeroCard(
+    summary: LaporanSummaryDto,
+) {
+    val isSurplus = summary.totalLabaBersih >= 0.0
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Brush.linearGradient(listOf(BrandNavy, BrandSlate)))
+                .padding(18.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "LABA BERSIH PERIODE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF94A3B8),
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = CurrencyFormatter.format(summary.totalLabaBersih),
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = if (isSurplus) Color.White else Color(0xFFFCA5A5),
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (isSurplus) BrandEmerald.copy(alpha = 0.2f) else Color(0xFFEF4444).copy(alpha = 0.25f),
+                    ) {
+                        Text(
+                            text = if (isSurplus) "Surplus • ${summary.totalTransaksi} struk" else "Defisit • ${summary.totalTransaksi} struk",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isSurplus) Color(0xFF6EE7B7) else Color(0xFFFCA5A5),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    PnlMiniMetric(
+                        label = "Omset",
+                        value = CurrencyFormatter.format(summary.totalPendapatan),
+                        valueColor = Color.White,
+                        modifier = Modifier.weight(1f),
+                    )
+                    PnlMiniMetric(
+                        label = "Laba Kotor",
+                        value = CurrencyFormatter.format(summary.totalLabaKotor),
+                        valueColor = Color(0xFF6EE7B7),
+                        modifier = Modifier.weight(1f),
+                    )
+                    PnlMiniMetric(
+                        label = "Pengeluaran",
+                        value = CurrencyFormatter.format(summary.totalBebanOperasional),
+                        valueColor = Color(0xFFFDE68A),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PnlMiniMetric(
+    label: String,
+    value: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color(0xFF94A3B8),
+            maxLines = 1,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = FontWeight.Bold,
+                fontFeatureSettings = "tnum",
+            ),
+            color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private data class ChartBucket(
+    val key: String,
+    val axisLabel: String,
+    val detailLabel: String,
+    val jumlahTransaksi: Int,
+    val totalPendapatan: Double,
+    val totalKeuntungan: Double,
+)
+
+@Composable
+private fun DailyAverageBarChartCard(
+    items: List<TransaksiHarianDto>,
+    preset: LaporanDatePreset,
+) {
+    val isMonthly = remember(items.size, preset) {
+        preset == LaporanDatePreset.ALL ||
+            preset == LaporanDatePreset.THREE_MONTHS ||
+            preset == LaporanDatePreset.SIX_MONTHS ||
+            preset == LaporanDatePreset.TWELVE_MONTHS ||
+            (preset == LaporanDatePreset.CUSTOM && items.size > 31)
+    }
+
+    // O(N) single-pass sort check + O(N) bucketing (daily or monthly)
+    val chartBuckets = remember(items, isMonthly) {
+        var isSorted = true
+        for (i in 1 until items.size) {
+            if (items[i].tanggal < items[i - 1].tanggal) {
+                isSorted = false
+                break
+            }
+        }
+        val ordered = if (isSorted) items else items.sortedBy { it.tanggal }
+        if (!isMonthly) {
+            ordered.map { day ->
+                ChartBucket(
+                    key = day.tanggal,
+                    axisLabel = formatChartAxisDate(day.tanggal),
+                    detailLabel = day.tanggal,
+                    jumlahTransaksi = day.jumlahTransaksi,
+                    totalPendapatan = day.totalPendapatan,
+                    totalKeuntungan = day.totalKeuntungan,
+                )
+            }
+        } else {
+            val map = LinkedHashMap<String, ChartBucket>()
+            for ((tanggal, jumlahTransaksi, totalPendapatan, totalKeuntungan) in ordered) {
+                val monthKey = if (tanggal.length >= 7) tanggal.substring(0, 7) else tanggal
+                val existing = map[monthKey]
+                if (existing == null) {
+                    val (axis, detail) = formatMonthLabels(monthKey)
+                    map[monthKey] = ChartBucket(
+                        key = monthKey,
+                        axisLabel = axis,
+                        detailLabel = detail,
+                        jumlahTransaksi = jumlahTransaksi,
+                        totalPendapatan = totalPendapatan,
+                        totalKeuntungan = totalKeuntungan,
+                    )
+                } else {
+                    map[monthKey] = existing.copy(
+                        jumlahTransaksi = existing.jumlahTransaksi + jumlahTransaksi,
+                        totalPendapatan = existing.totalPendapatan + totalPendapatan,
+                        totalKeuntungan = existing.totalKeuntungan + totalKeuntungan,
+                    )
+                }
+            }
+            map.values.toList()
+        }
+    }
+    if (chartBuckets.isEmpty()) return
+
+    val (avgOmset, maxVal) = remember(chartBuckets) {
+        var sum = 0.0
+        var peak = 0.0
+        for ((_, _, _, _, totalPendapatan, _) in chartBuckets) {
+            sum += totalPendapatan
+            if (totalPendapatan > peak) peak = totalPendapatan
+        }
+        val avg = (sum / chartBuckets.size).coerceAtLeast(0.0)
+        avg to maxOf(peak, avg, 1.0)
+    }
+
+    var selectedIdx by remember(chartBuckets) { mutableIntStateOf(chartBuckets.lastIndex) }
+    val safeSelectedIdx = selectedIdx.coerceIn(0, chartBuckets.lastIndex)
+    val selected = chartBuckets[safeSelectedIdx]
+    val avgRatio = (avgOmset / maxVal).toFloat().coerceIn(0f, 1f)
+    val belowAvgColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+    val avgLineColor = Color(0xFFD97706)
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(chartBuckets) {
+        if (chartBuckets.isNotEmpty()) {
+            listState.scrollToItem(chartBuckets.lastIndex)
+        }
+    }
+
+    val unitSuffix = if (isMonthly) "bln" else "hr"
+    val barColumnWidth = if (isMonthly) 48.dp else 36.dp
+
+    AdminSurfaceCard {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isMonthly) "Grafik Omset & Rerata Bulanan" else "Grafik Omset & Rerata Harian",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = if (isMonthly) {
+                            "${chartBuckets.size} bulan aktif (${preset.label}) • Geser & ketuk batang"
+                        } else {
+                            "${chartBuckets.size} hari aktif (${preset.label}) • Geser & ketuk batang"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                StatusBadge(
+                    text = "Rerata ${CurrencyFormatter.format(avgOmset)}/$unitSuffix",
+                    variant = BadgeVariant.WARNING,
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${selected.detailLabel} (${selected.jumlahTransaksi} trx)",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "Omset ${CurrencyFormatter.format(selected.totalPendapatan)} • Laba ${CurrencyFormatter.format(selected.totalKeuntungan)}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.Bold,
+                        color = if (selected.totalPendapatan >= avgOmset) BrandEmeraldDark else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            val barAreaHeight = 122.dp
+            val labelHeight = 20.dp
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(barAreaHeight + labelHeight)
+                    .padding(top = 4.dp),
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(barAreaHeight)
+                        .align(Alignment.TopCenter),
+                ) {
+                    val yAvg = size.height * (1f - avgRatio)
+                    drawLine(
+                        color = avgLineColor,
+                        start = Offset(0f, yAvg),
+                        end = Offset(size.width, yAvg),
+                        strokeWidth = 3f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f),
+                    )
+                }
+
+                LazyRow(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    itemsIndexed(
+                        items = chartBuckets,
+                        key = { idx, bucket -> "${bucket.key}_$idx" },
+                    ) { idx, bucket ->
+                        val fraction = (bucket.totalPendapatan / maxVal).toFloat().coerceIn(0.04f, 1f)
+                        val isAboveAvg = bucket.totalPendapatan >= avgOmset
+                        val isSelected = idx == safeSelectedIdx
+                        val barColor = when {
+                            isSelected && isAboveAvg -> BrandEmeraldDark
+                            isSelected -> MaterialTheme.colorScheme.primary
+                            isAboveAvg -> BrandEmerald.copy(alpha = 0.78f)
+                            else -> belowAvgColor
+                        }
+                        Column(
+                            modifier = Modifier
+                                .width(barColumnWidth)
+                                .fillMaxHeight()
+                                .clickable { selectedIdx = idx },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(barAreaHeight),
+                                contentAlignment = Alignment.BottomCenter,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.68f)
+                                        .fillMaxHeight(fraction)
+                                        .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                                        .background(barColor),
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = bucket.axisLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Normal,
+                                color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LegendDot(color = BrandEmeraldDark, label = "≥ Rerata")
+                LegendDot(color = belowAvgColor, label = "< Rerata")
+                LegendDot(color = avgLineColor, label = "Garis Rerata")
+            }
+        }
+    }
+}
+
+private fun formatChartAxisDate(isoDate: String): String {
+    val parts = isoDate.split("-")
+    return if (parts.size >= 3) "${parts[2]}/${parts[1]}" else isoDate.takeLast(5)
+}
+
+private fun formatMonthLabels(yearMonth: String): Pair<String, String> {
+    val parts = yearMonth.split("-")
+    if (parts.size < 2) return yearMonth to yearMonth
+    val year = parts[0]
+    val monthIdx = parts[1].toIntOrNull()?.minus(1) ?: return yearMonth to yearMonth
+    val shortNames = listOf("Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des")
+    val shortName = shortNames.getOrElse(monthIdx) { parts[1] }
+    return "$shortName ${year.takeLast(2)}" to "$shortName $year"
+}
+
+@Composable
+private fun LegendDot(
+    color: Color,
+    label: String,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(color),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }

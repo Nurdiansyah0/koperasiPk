@@ -7,7 +7,6 @@ import androidx.lifecycle.viewModelScope
 import id.koperasipk.app.core.common.ApiResult
 import id.koperasipk.app.feature.admin.data.AdminAnggotaDto
 import id.koperasipk.app.feature.admin.data.AdminRepository
-import id.koperasipk.app.feature.admin.data.ProsesKonversiShuRequest
 import id.koperasipk.app.feature.admin.data.TambahUserRequest
 import id.koperasipk.app.feature.admin.data.UpdateUserRequest
 import kotlinx.coroutines.CancellationException
@@ -37,11 +36,12 @@ data class ResetPasswordFormState(
     val confirmPassword: String = "",
 )
 
-@Immutable
-data class CairkanShuFormState(
-    val target: AdminAnggotaDto,
-    val nominalDigits: String = "",
-)
+enum class AnggotaFilterTab {
+    ALL,
+    BERHUTANG,
+    BERSALDO,
+    PENGURUS_KASIR,
+}
 
 @Immutable
 data class AdminAnggotaUiState(
@@ -50,27 +50,43 @@ data class AdminAnggotaUiState(
     val isSubmitting: Boolean = false,
     val items: List<AdminAnggotaDto> = emptyList(),
     val searchQuery: String = "",
+    val filterTab: AnggotaFilterTab = AnggotaFilterTab.ALL,
     val currentPage: Int = 1,
     val errorMessage: String? = null,
     val userForm: UserCrudFormState? = null,
     val resetPasswordForm: ResetPasswordFormState? = null,
     val confirmResetPending: Boolean = false,
     val deleteTarget: AdminAnggotaDto? = null,
-    val cairkanShuForm: CairkanShuFormState? = null,
 ) {
     val totalAnggota: Int get() = items.size
     val anggotaAktifSaldo: Int get() = items.count { it.saldo > 0.0 }
     val anggotaBerhutang: Int get() = items.count { it.hutang > 0.0 }
+    val pengurusKasirCount: Int
+        get() = items.count {
+            val role = it.role.lowercase()
+            role == "admin" || role == "kasir" || role == "pengurus"
+        }
     val rataRataSaldo: Double
         get() = if (items.isNotEmpty()) items.sumOf { it.saldo } / items.size else 0.0
 
     val filteredItems: List<AdminAnggotaDto>
         get() {
             val sorted = items.sortedBy { it.displayName.lowercase() }
+            val byFilter = when (filterTab) {
+                AnggotaFilterTab.ALL -> sorted
+                AnggotaFilterTab.BERHUTANG -> sorted.filter { it.hutang > 0.0 }
+                AnggotaFilterTab.BERSALDO -> sorted.filter { it.saldo > 0.0 }
+                AnggotaFilterTab.PENGURUS_KASIR -> sorted.filter {
+                    val role = it.role.lowercase()
+                    role == "admin" || role == "kasir" || role == "pengurus"
+                }
+            }
             val q = searchQuery.trim().lowercase()
-            if (q.isEmpty()) return sorted
-            return sorted.filter {
-                it.displayName.lowercase().contains(q) || it.username.lowercase().contains(q)
+            if (q.isEmpty()) return byFilter
+            return byFilter.filter {
+                it.displayName.lowercase().contains(q) ||
+                    it.username.lowercase().contains(q) ||
+                    it.anggotaId.toString().contains(q)
             }
         }
 
@@ -94,6 +110,7 @@ sealed interface AdminAnggotaEvent {
     data object Load : AdminAnggotaEvent
     data object Refresh : AdminAnggotaEvent
     data class SearchChanged(val query: String) : AdminAnggotaEvent
+    data class FilterChanged(val tab: AnggotaFilterTab) : AdminAnggotaEvent
     data class PageChanged(val page: Int) : AdminAnggotaEvent
 
     data class OpenAddOrEditUser(val target: AdminAnggotaDto? = null) : AdminAnggotaEvent
@@ -111,11 +128,6 @@ sealed interface AdminAnggotaEvent {
     data class RequestDeleteUser(val target: AdminAnggotaDto) : AdminAnggotaEvent
     data object DismissDeleteUser : AdminAnggotaEvent
     data object ConfirmDeleteUser : AdminAnggotaEvent
-
-    data class OpenCairkanShu(val target: AdminAnggotaDto) : AdminAnggotaEvent
-    data class UpdateCairkanShuForm(val form: CairkanShuFormState) : AdminAnggotaEvent
-    data object DismissCairkanShu : AdminAnggotaEvent
-    data object SubmitCairkanShu : AdminAnggotaEvent
 }
 
 sealed interface AdminAnggotaEffect {
@@ -144,6 +156,7 @@ class AdminAnggotaViewModel(
             AdminAnggotaEvent.Load -> loadAnggota(isRefresh = false)
             AdminAnggotaEvent.Refresh -> loadAnggota(isRefresh = true)
             is AdminAnggotaEvent.SearchChanged -> _uiState.update { it.copy(searchQuery = event.query, currentPage = 1) }
+            is AdminAnggotaEvent.FilterChanged -> _uiState.update { it.copy(filterTab = event.tab, currentPage = 1) }
             is AdminAnggotaEvent.PageChanged -> _uiState.update { it.copy(currentPage = event.page.coerceIn(1, it.totalPages)) }
 
             is AdminAnggotaEvent.OpenAddOrEditUser -> openAddOrEditUser(event.target)
@@ -152,7 +165,13 @@ class AdminAnggotaViewModel(
             AdminAnggotaEvent.SubmitUserForm -> submitUserForm()
 
             is AdminAnggotaEvent.OpenResetPassword -> {
-                _uiState.update { it.copy(resetPasswordForm = ResetPasswordFormState(target = event.target)) }
+                if (event.target.userId <= 0) {
+                    viewModelScope.launch {
+                        _effects.send(AdminAnggotaEffect.ShowMessage("Anggota belum terhubung ke akun user", isError = true))
+                    }
+                } else {
+                    _uiState.update { it.copy(resetPasswordForm = ResetPasswordFormState(target = event.target)) }
+                }
             }
             is AdminAnggotaEvent.UpdateResetPasswordForm -> _uiState.update { it.copy(resetPasswordForm = event.form) }
             AdminAnggotaEvent.RequestConfirmReset -> validateAndRequestReset()
@@ -160,23 +179,17 @@ class AdminAnggotaViewModel(
             AdminAnggotaEvent.DismissResetPassword -> _uiState.update { it.copy(resetPasswordForm = null, confirmResetPending = false) }
             AdminAnggotaEvent.ConfirmResetPassword -> confirmResetPassword()
 
-            is AdminAnggotaEvent.RequestDeleteUser -> _uiState.update { it.copy(deleteTarget = event.target) }
-            AdminAnggotaEvent.DismissDeleteUser -> _uiState.update { it.copy(deleteTarget = null) }
-            AdminAnggotaEvent.ConfirmDeleteUser -> confirmDeleteUser()
-
-            is AdminAnggotaEvent.OpenCairkanShu -> {
-                _uiState.update {
-                    it.copy(
-                        cairkanShuForm = CairkanShuFormState(
-                            target = event.target,
-                            nominalDigits = event.target.shu.toLong().takeIf { v -> v > 0L }?.toString().orEmpty(),
-                        )
-                    )
+            is AdminAnggotaEvent.RequestDeleteUser -> {
+                if (event.target.userId <= 0) {
+                    viewModelScope.launch {
+                        _effects.send(AdminAnggotaEffect.ShowMessage("Anggota belum terhubung ke akun user", isError = true))
+                    }
+                } else {
+                    _uiState.update { it.copy(deleteTarget = event.target) }
                 }
             }
-            is AdminAnggotaEvent.UpdateCairkanShuForm -> _uiState.update { it.copy(cairkanShuForm = event.form) }
-            AdminAnggotaEvent.DismissCairkanShu -> _uiState.update { it.copy(cairkanShuForm = null) }
-            AdminAnggotaEvent.SubmitCairkanShu -> submitCairkanShu()
+            AdminAnggotaEvent.DismissDeleteUser -> _uiState.update { it.copy(deleteTarget = null) }
+            AdminAnggotaEvent.ConfirmDeleteUser -> confirmDeleteUser()
         }
     }
 
@@ -232,7 +245,7 @@ class AdminAnggotaViewModel(
                 userId = target.userId,
                 username = target.username,
                 namaLengkap = target.namaLengkap.orEmpty(),
-                role = "anggota",
+                role = target.role.ifBlank { "anggota" },
                 password = "",
             )
         } else {
@@ -248,7 +261,9 @@ class AdminAnggotaViewModel(
             viewModelScope.launch { _effects.send(AdminAnggotaEffect.ShowMessage("Username wajib diisi", isError = true)) }
             return
         }
-        if (!form.isEditing && form.password.length < 6) {
+        if ((!form.isEditing && form.password.length < 6) ||
+            (form.isEditing && form.password.isNotBlank() && form.password.length < 6)
+        ) {
             viewModelScope.launch { _effects.send(AdminAnggotaEffect.ShowMessage("Password minimal 6 karakter", isError = true)) }
             return
         }
@@ -342,41 +357,6 @@ class AdminAnggotaViewModel(
                         _uiState.update { it.copy(deleteTarget = null) }
                         _effects.send(AdminAnggotaEffect.ShowMessage(res.message, isError = true))
                     }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } finally {
-                _uiState.update { it.copy(isSubmitting = false) }
-            }
-        }
-    }
-
-    private fun submitCairkanShu() {
-        val form = _uiState.value.cairkanShuForm ?: return
-        val nominal = form.nominalDigits.toDoubleOrNull()
-        if (nominal == null || nominal <= 0.0) {
-            viewModelScope.launch { _effects.send(AdminAnggotaEffect.ShowMessage("Nominal pencairan harus lebih dari 0", isError = true)) }
-            return
-        }
-        if (writeJob?.isActive == true) return
-        writeJob = viewModelScope.launch {
-            _uiState.update { it.copy(isSubmitting = true) }
-            try {
-                val res = repository.prosesKonversiShu(
-                    ProsesKonversiShuRequest(
-                        mode = "individual",
-                        anggotaId = form.target.anggotaId,
-                        nominal = nominal,
-                        keterangan = "Pencairan SHU ke Saldo Belanja (via Data Anggota)",
-                    )
-                )
-                when (res) {
-                    is ApiResult.Success -> {
-                        _uiState.update { it.copy(cairkanShuForm = null) }
-                        _effects.send(AdminAnggotaEffect.ShowMessage(res.data))
-                        loadAnggota(isRefresh = true)
-                    }
-                    is ApiResult.Error -> _effects.send(AdminAnggotaEffect.ShowMessage(res.message, isError = true))
                 }
             } catch (e: CancellationException) {
                 throw e

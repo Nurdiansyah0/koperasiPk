@@ -26,6 +26,7 @@ func (r *AdminRepo) GetAnggota() ([]model.AdminAnggotaDTO, error) {
 		UserID      int     `db:"user_id"`
 		NamaLengkap *string `db:"nama_lengkap"`
 		Username    string  `db:"username"`
+		Role        string  `db:"role"`
 		Saldo       float64 `db:"saldo"`
 		Hutang      float64 `db:"hutang"`
 		Shu         float64 `db:"shu"`
@@ -35,6 +36,7 @@ func (r *AdminRepo) GetAnggota() ([]model.AdminAnggotaDTO, error) {
 	err := r.db.SelectContext(ctx, &rows, `
 		SELECT a.anggota_id, COALESCE(a.user_id, 0) as user_id,
 		       a.nama_lengkap, COALESCE(u.username, '') as username,
+		       COALESCE(u.role, 'anggota') as role,
 		       COALESCE(a.saldo, 0) as saldo,
 		       COALESCE(a.hutang, 0) as hutang,
 		       COALESCE(a.shu, 0) as shu
@@ -53,6 +55,7 @@ func (r *AdminRepo) GetAnggota() ([]model.AdminAnggotaDTO, error) {
 			UserID:      row.UserID,
 			NamaLengkap: row.NamaLengkap,
 			Username:    row.Username,
+			Role:        row.Role,
 			Saldo:       row.Saldo,
 			Hutang:      row.Hutang,
 			Shu:         row.Shu,
@@ -698,4 +701,47 @@ func (r *AdminRepo) DeleteApiKey(id int) (bool, error) {
 	}
 	affected, _ := res.RowsAffected()
 	return affected > 0, nil
+}
+
+// ValidateApiKey verifies an external gateway API key, checks active/expiry status, and updates last_used_at.
+func (r *AdminRepo) ValidateApiKey(rawKey string) (int, []string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	var row struct {
+		ID          int     `db:"id"`
+		Permissions *string `db:"permissions"`
+		IsActive    int     `db:"is_active"`
+		ExpiresAt   *string `db:"expires_at"`
+	}
+	err := r.db.GetContext(ctx, &row, `
+		SELECT id, permissions, is_active, expires_at
+		FROM api_keys
+		WHERE `+"`key`"+` = ?
+	`, strings.TrimSpace(rawKey))
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return 0, nil, errors.New("API Key tidak valid")
+		}
+		return 0, nil, err
+	}
+	if row.IsActive == 0 {
+		return 0, nil, errors.New("API Key sedang nonaktif")
+	}
+	if row.ExpiresAt != nil {
+		if exp, ok := parseFlexibleTime(*row.ExpiresAt); ok && exp.Before(time.Now().In(time.Local)) {
+			return 0, nil, errors.New("API Key telah kedaluwarsa")
+		}
+	}
+
+	perms := []string{"*"}
+	if row.Permissions != nil && strings.TrimSpace(*row.Permissions) != "" {
+		var parsed []string
+		if err := json.Unmarshal([]byte(*row.Permissions), &parsed); err == nil && len(parsed) > 0 {
+			perms = parsed
+		}
+	}
+
+	_, _ = r.db.ExecContext(ctx, `UPDATE api_keys SET last_used_at = CURRENT_TIMESTAMP WHERE id = ?`, row.ID)
+	return row.ID, perms, nil
 }

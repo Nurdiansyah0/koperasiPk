@@ -78,6 +78,12 @@ data class AdminDashboardResponse(
     @SerialName("near_expiry_count")
     @Serializable(with = FlexibleIntSerializer::class)
     val nearExpiryCount: Int = 0,
+    @SerialName("transaksi_pending_count")
+    @Serializable(with = FlexibleIntSerializer::class)
+    val transaksiPendingCount: Int = 0,
+    @SerialName("transaksi_pending_nominal")
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val transaksiPendingNominal: Double = 0.0,
 )
 
 @Serializable
@@ -106,6 +112,7 @@ data class AdminBarangListResponse(
 data class AdminBarangDto(
     @SerialName("barang_id") val barangId: Int = 0,
     @SerialName("nama_barang") val namaBarang: String = "",
+    val gambar: String? = null,
     @Serializable(with = FlexibleIntSerializer::class)
     val stok: Int = 0,
     @SerialName("stok_toko")
@@ -151,6 +158,7 @@ data class AdminBarangDto(
 @Serializable
 data class TambahBarangRequest(
     @SerialName("nama_barang") val namaBarang: String,
+    val gambar: String? = null,
     val stok: Int? = null,
     @SerialName("stok_toko") val stokToko: Int? = null,
     @SerialName("stok_gudang") val stokGudang: Int? = null,
@@ -165,6 +173,7 @@ data class TambahBarangRequest(
 data class UpdateBarangRequest(
     @SerialName("barang_id") val barangId: Int,
     @SerialName("nama_barang") val namaBarang: String,
+    val gambar: String? = null,
     val pkm: Int? = null,
     @SerialName("harga_modal") val hargaModal: Double? = null,
     @SerialName("harga_jual") val hargaJual: Double? = null,
@@ -439,6 +448,7 @@ data class AdminAnggotaDto(
     @SerialName("user_id") val userId: Int = 0,
     @SerialName("nama_lengkap") val namaLengkap: String? = null,
     val username: String = "",
+    val role: String = "anggota",
     @Serializable(with = FlexibleDoubleSerializer::class)
     val saldo: Double = 0.0,
     @Serializable(with = FlexibleDoubleSerializer::class)
@@ -590,6 +600,37 @@ data class ShuManagementDataDto(
     val summary: ShuManagementSummaryDto = ShuManagementSummaryDto(),
     val anggota: List<ShuAnggotaDto> = emptyList(),
     @SerialName("riwayat_konversi") val riwayatKonversi: List<KonversiShuDto> = emptyList(),
+    @SerialName("pending_reconcilable") val pendingReconcilable: List<PendingShuReconciliationDto> = emptyList(),
+)
+
+@Serializable
+data class PendingShuReconciliationDto(
+    @SerialName("transaksi_id") val transaksiId: Int = 0,
+    @SerialName("anggota_id") val anggotaId: Int = 0,
+    @SerialName("nama_anggota") val namaAnggota: String = "",
+    @SerialName("total_harga")
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val totalHarga: Double = 0.0,
+    @SerialName("total_keuntungan")
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val totalKeuntungan: Double = 0.0,
+    @SerialName("metode_pembayaran") val metodePembayaran: String = "cash",
+    @SerialName("items_summary") val itemsSummary: String = "",
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("saldo_shu")
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val saldoShu: Double = 0.0,
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val hutang: Double = 0.0,
+    @SerialName("surplus_shu")
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val surplusShu: Double = 0.0,
+    @SerialName("kekurangan_shu")
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val kekuranganShu: Double = 0.0,
+    @SerialName("can_reconcile")
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val canReconcile: Boolean = false,
 )
 
 @Serializable
@@ -647,6 +688,7 @@ data class KonversiShuDto(
 data class ProsesKonversiShuRequest(
     val mode: String,
     @SerialName("anggota_id") val anggotaId: Int? = null,
+    @SerialName("transaksi_id") val transaksiId: Int? = null,
     val nominal: Double? = null,
     val persentase: Double? = null,
     val keterangan: String? = null,
@@ -795,6 +837,15 @@ data class LaporanSummaryDto(
     @SerialName("total_transfer")
     @Serializable(with = FlexibleDoubleSerializer::class)
     val totalTransfer: Double = 0.0,
+    @SerialName("total_potong_tarik_tunai")
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val totalPotongTarikTunai: Double = 0.0,
+    @SerialName("pelunasan_hutang_masuk")
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val pelunasanHutangMasuk: Double = 0.0,
+    @SerialName("tarik_tunai_keluar")
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val tarikTunaiKeluar: Double = 0.0,
     @SerialName("omset_anggota")
     @Serializable(with = FlexibleDoubleSerializer::class)
     val omsetAnggota: Double = 0.0,
@@ -804,6 +855,30 @@ data class LaporanSummaryDto(
     @SerialName("avg_transaksi")
     @Serializable(with = FlexibleDoubleSerializer::class)
     val avgTransaksi: Double = 0.0,
+    @SerialName("total_saldo_anggota")
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val totalSaldoAnggota: Double = 0.0,
+    @SerialName("total_shu_anggota")
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val totalShuAnggota: Double = 0.0,
+    @SerialName("total_piutang_beredar")
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val totalPiutangBeredar: Double = 0.0,
+    @SerialName("jaminan_per_anggota")
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val jaminanPerAnggota: Double = 0.0,
+    @SerialName("piutang_tanpa_jaminan")
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val piutangTanpaJaminan: Double = 0.0,
+    @SerialName("transaksi_pending_count")
+    @Serializable(with = FlexibleIntSerializer::class)
+    val transaksiPendingCount: Int = 0,
+    @SerialName("transaksi_pending_nominal")
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val transaksiPendingNominal: Double = 0.0,
+    @SerialName("rasio_eksposur_piutang_persen")
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val rasioEksposurPiutangPersen: Double = 0.0,
     @SerialName("analisis_kesehatan") val analisisKesehatan: AnalisisKesehatanDto? = null,
 )
 

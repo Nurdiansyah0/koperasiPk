@@ -78,8 +78,10 @@ class AdminSopAuditTest extends TestCase
         $this->assertIsArray($resGet->json('data'));
 
         // 2. Tambah Barang
+        $sampleImg = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
         $resAdd = $this->authPost('/laravel/api/admin/tambah-barang', [
             'nama_barang' => 'Test Barang SOP Audit',
+            'gambar' => $sampleImg,
             'stok' => 50,
             'harga_modal' => 10000,
             'harga_jual' => 13000,
@@ -88,16 +90,20 @@ class AdminSopAuditTest extends TestCase
 
         $created = Barang::where('nama_barang', 'Test Barang SOP Audit')->firstOrFail();
         $this->assertEquals(50, $created->stok);
+        $this->assertEquals($sampleImg, $created->gambar);
 
         // 3. Update Barang
         $resUpdate = $this->authPost('/laravel/api/admin/update-barang', [
             'barang_id' => $created->barang_id,
             'nama_barang' => 'Test Barang SOP Audit Updated',
+            'gambar' => null,
             'stok' => 60,
             'harga_modal' => 11000,
             'harga_jual' => 14000,
         ]);
         $resUpdate->assertStatus(200)->assertJson(['success' => true]);
+        $created->refresh();
+        $this->assertNull($created->gambar);
 
         // 4. Hapus Barang
         $resDel = $this->authPost('/laravel/api/admin/hapus-barang', [
@@ -326,7 +332,47 @@ class AdminSopAuditTest extends TestCase
         $anggota->refresh();
         $this->assertEquals(0, $anggota->hutang);
 
-        // 5. Get SHU Distribusi Ledger (60/10/30)
+        // 5. Konversi Mode: rekonsiliasi_pending (Surplus SHU above hutang collateral)
+        $anggota->hutang = 10000;
+        $anggota->shu = 35000; // Surplus = 25.000
+        $anggota->save();
+
+        $trxOverSurplus = \App\Models\Transaksi::create([
+            'anggota_id' => $anggota->anggota_id,
+            'kasir_id' => null,
+            'total_harga' => 30000, // > 25.000 surplus -> must be blocked
+            'total_keuntungan' => 5000,
+            'metode_pembayaran' => 'qr',
+            'status' => 'pending',
+        ]);
+        $resReject = $this->authPost('/laravel/api/admin/konversi-shu', [
+            'mode' => 'rekonsiliasi_pending',
+            'transaksi_id' => $trxOverSurplus->transaksi_id,
+        ]);
+        $resReject->assertStatus(400)->assertJson(['success' => false]);
+
+        $trxEligible = \App\Models\Transaksi::create([
+            'anggota_id' => $anggota->anggota_id,
+            'kasir_id' => null,
+            'total_harga' => 20000, // <= 25.000 surplus -> allowed
+            'total_keuntungan' => 5000, // +3.000 SHU (60%)
+            'metode_pembayaran' => 'transfer',
+            'status' => 'pending',
+        ]);
+        $resRec = $this->authPost('/laravel/api/admin/konversi-shu', [
+            'mode' => 'rekonsiliasi_pending',
+            'transaksi_id' => $trxEligible->transaksi_id,
+        ]);
+        $resRec->assertStatus(200)->assertJson(['success' => true]);
+
+        $anggota->refresh();
+        $trxEligible->refresh();
+        $this->assertEquals(10000, (float) $anggota->hutang); // Collateral strictly preserved!
+        $this->assertEquals(18000, (float) $anggota->shu); // 35000 - 20000 + 3000 = 18000 (>= hutang 10000)
+        $this->assertEquals('selesai', $trxEligible->status);
+        $this->assertEquals('ewallet', $trxEligible->metode_pembayaran);
+
+        // 6. Get SHU Distribusi Ledger (60/10/30)
         $resDistribusi = $this->authGet('/laravel/api/admin/shu-distribusi');
         $resDistribusi->assertStatus(200)->assertJson(['success' => true]);
         $this->assertArrayHasKey('summary', $resDistribusi->json());

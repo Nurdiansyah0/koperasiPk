@@ -2,6 +2,10 @@ package id.koperasipk.app.feature.admin.data
 
 import id.koperasipk.app.core.common.ApiResult
 import id.koperasipk.app.core.common.safeApiCall
+import id.koperasipk.app.core.database.AnggotaDao
+import id.koperasipk.app.core.database.BarangDao
+import id.koperasipk.app.core.database.CachedAnggotaEntity
+import id.koperasipk.app.core.database.CachedBarangEntity
 import kotlinx.serialization.json.Json
 
 interface AdminRepository {
@@ -60,13 +64,32 @@ interface AdminRepository {
 class NetworkAdminRepository(
     private val api: AdminApi,
     private val json: Json,
+    private val barangDao: BarangDao? = null,
+    private val anggotaDao: AnggotaDao? = null,
 ) : AdminRepository {
 
     override suspend fun getDashboardStats(): ApiResult<AdminDashboardResponse> =
         safeApiCall(json) { api.getDashboardStats() }
 
-    override suspend fun getBarang(): ApiResult<List<AdminBarangDto>> =
-        safeApiCall(json) { api.getBarang().data }
+    override suspend fun getBarang(): ApiResult<List<AdminBarangDto>> {
+        val result = safeApiCall(json) { api.getBarang().data }
+        return when (result) {
+            is ApiResult.Success -> {
+                runCatching {
+                    barangDao?.replaceAll(result.data.map { it.toCachedEntity() })
+                }
+                result
+            }
+            is ApiResult.Error -> {
+                val cached = runCatching { barangDao?.getAll().orEmpty() }.getOrDefault(emptyList())
+                if (cached.isNotEmpty()) {
+                    ApiResult.Success(cached.map { it.toDto() })
+                } else {
+                    result
+                }
+            }
+        }
+    }
 
     override suspend fun tambahBarang(request: TambahBarangRequest): ApiResult<String> =
         safeCheckedMessage { api.tambahBarang(request) }
@@ -118,8 +141,25 @@ class NetworkAdminRepository(
     override suspend fun submitOpnameMassal(adjustments: List<OpnameAdjustmentRequest>): ApiResult<String> =
         safeCheckedMessage { api.submitOpnameMassal(OpnameMassalRequest(adjustments)) }
 
-    override suspend fun getAnggota(): ApiResult<List<AdminAnggotaDto>> =
-        safeApiCall(json) { api.getAnggota().data }
+    override suspend fun getAnggota(): ApiResult<List<AdminAnggotaDto>> {
+        val result = safeApiCall(json) { api.getAnggota().data }
+        return when (result) {
+            is ApiResult.Success -> {
+                runCatching {
+                    anggotaDao?.replaceAll(result.data.map { it.toCachedEntity() })
+                }
+                result
+            }
+            is ApiResult.Error -> {
+                val cached = runCatching { anggotaDao?.getAll().orEmpty() }.getOrDefault(emptyList())
+                if (cached.isNotEmpty()) {
+                    ApiResult.Success(cached.map { it.toDto() })
+                } else {
+                    result
+                }
+            }
+        }
+    }
 
     override suspend fun tambahUser(request: TambahUserRequest): ApiResult<String> =
         safeCheckedMessage { api.tambahUser(request) }
@@ -256,3 +296,60 @@ class NetworkAdminRepository(
         private val prettyJson = Json { prettyPrint = true }
     }
 }
+
+private fun AdminBarangDto.toCachedEntity(): CachedBarangEntity =
+    CachedBarangEntity(
+        barangId = barangId,
+        namaBarang = namaBarang,
+        stok = stok,
+        stokToko = effectiveStokToko,
+        stokGudang = effectiveStokGudang,
+        hargaJual = hargaJual,
+        hargaModal = hargaModal,
+        pkm = effectivePkm,
+        tglKadaluarsaToko = tglKadaluarsaToko,
+        tglKadaluarsaGudang = tglKadaluarsaGudang,
+        statusKadaluarsaToko = statusKadaluarsaToko,
+        statusKadaluarsaGudang = statusKadaluarsaGudang,
+    )
+
+private fun CachedBarangEntity.toDto(): AdminBarangDto =
+    AdminBarangDto(
+        barangId = barangId,
+        namaBarang = namaBarang,
+        stok = stok,
+        stokToko = stokToko,
+        stokGudang = stokGudang,
+        pkm = pkm,
+        hargaModal = hargaModal,
+        hargaJual = hargaJual,
+        keuntungan = hargaJual - hargaModal,
+        tglKadaluarsaToko = tglKadaluarsaToko,
+        tglKadaluarsaGudang = tglKadaluarsaGudang,
+        statusKadaluarsaToko = statusKadaluarsaToko,
+        statusKadaluarsaGudang = statusKadaluarsaGudang,
+    )
+
+private fun AdminAnggotaDto.toCachedEntity(): CachedAnggotaEntity =
+    CachedAnggotaEntity(
+        userId = userId,
+        anggotaId = anggotaId,
+        username = username,
+        namaLengkap = namaLengkap.orEmpty(),
+        role = role,
+        saldo = saldo,
+        hutang = hutang,
+        shu = shu,
+    )
+
+private fun CachedAnggotaEntity.toDto(): AdminAnggotaDto =
+    AdminAnggotaDto(
+        userId = userId,
+        anggotaId = anggotaId,
+        username = username,
+        namaLengkap = namaLengkap.orEmpty(),
+        role = role,
+        saldo = saldo,
+        hutang = hutang,
+        shu = shu,
+    )

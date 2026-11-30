@@ -1,0 +1,144 @@
+name: CI — Test Suite
+
+on:
+  push:
+    branches: ["main", "develop", "phase*", "fix/*", "feature/*"]
+  pull_request:
+    branches: ["main", "develop"]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ─────────────────────────────────────────────
+  # 1. Go Backend Tests
+  # ─────────────────────────────────────────────
+  test-go:
+    name: "🐹 Go Backend"
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend-go
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+          cache-dependency-path: backend-go/go.sum
+
+      - name: Download dependencies
+        run: go mod download
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test (with race detector)
+        run: go test -race -count=1 -timeout=120s ./internal/handler/...
+        env:
+          DB_DRIVER: sqlite
+          JWT_SECRET: ci-test-secret-do-not-use-in-prod
+
+      - name: Build binary (smoke test)
+        run: go build -o /dev/null ./cmd/server
+
+  # ─────────────────────────────────────────────
+  # 2. Laravel Backend Tests
+  # ─────────────────────────────────────────────
+  test-laravel:
+    name: "🐘 Laravel Backend"
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend-laravel
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: mbstring, bcmath, sqlite3, pdo_sqlite
+          coverage: none
+
+      - name: Cache Composer
+        uses: actions/cache@v4
+        with:
+          path: backend-laravel/vendor
+          key: laravel-vendor-${{ hashFiles('backend-laravel/composer.lock') }}
+          restore-keys: laravel-vendor-
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist --optimize-autoloader
+
+      - name: Prepare .env
+        run: |
+          cp .env.example .env || cp .env.testing .env || true
+          echo "APP_KEY=" >> .env
+          php artisan key:generate --force
+          echo "DB_CONNECTION=sqlite" >> .env
+          echo "DB_DATABASE=database/database.sqlite" >> .env
+
+      - name: Run migrations
+        run: |
+          touch database/database.sqlite
+          php artisan migrate --force
+
+      - name: Run tests
+        run: php artisan test --parallel --stop-on-failure
+
+  # ─────────────────────────────────────────────
+  # 3. Android Unit Tests
+  # ─────────────────────────────────────────────
+  test-android:
+    name: "🤖 Android Unit Tests"
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android-app
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: "temurin"
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Run unit tests
+        run: ./gradlew testDevDebugUnitTest --no-daemon
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-results
+          path: android-app/app/build/reports/tests/testDevDebugUnitTest/
+          retention-days: 7
+
+  # ─────────────────────────────────────────────
+  # 4. Summary Gate — semua harus hijau
+  # ─────────────────────────────────────────────
+  ci-gate:
+    name: "✅ CI Gate"
+    needs: [test-go, test-laravel, test-android]
+    runs-on: ubuntu-latest
+    if: always()
+    steps:
+      - name: Check all jobs passed
+        run: |
+          if [ "${{ needs.test-go.result }}" != "success" ] || \
+             [ "${{ needs.test-laravel.result }}" != "success" ] || \
+             [ "${{ needs.test-android.result }}" != "success" ]; then
+            echo "❌ Satu atau lebih test suite gagal!"
+            exit 1
+          fi
+          echo "✅ Semua test suite lulus. Siap merge."

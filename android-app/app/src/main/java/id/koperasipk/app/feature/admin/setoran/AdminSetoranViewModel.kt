@@ -23,12 +23,20 @@ data class PendingSetoranAction(
     val action: String, // "approve" | "reject"
 )
 
+enum class SetoranFilterTab {
+    PENDING,
+    APPROVED,
+    REJECTED,
+}
+
 @Immutable
 data class AdminSetoranUiState(
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
     val processingId: Int? = null,
+    val processingAction: String? = null,
     val items: List<SetoranKasirItemDto> = emptyList(),
+    val selectedTab: SetoranFilterTab = SetoranFilterTab.PENDING,
     val historyLimit: Int = 20,
     val pendingConfirm: PendingSetoranAction? = null,
     val errorMessage: String? = null,
@@ -36,16 +44,36 @@ data class AdminSetoranUiState(
     val pendingItems: List<SetoranKasirItemDto>
         get() = items.filter { it.status == "pending" }
 
-    val historyItems: List<SetoranKasirItemDto>
-        get() = items.filter { it.status != "pending" }.take(historyLimit)
+    val approvedItems: List<SetoranKasirItemDto>
+        get() = items.filter { it.status == "approved" }
 
-    val totalHistoryCount: Int
-        get() = items.count { it.status != "pending" }
+    val rejectedItems: List<SetoranKasirItemDto>
+        get() = items.filter { it.status == "rejected" }
+
+    val pendingTotalNominal: Double
+        get() = pendingItems.sumOf { it.nominal }
+
+    val approvedTotalNominal: Double
+        get() = approvedItems.sumOf { it.nominal }
+
+    val activeHistorySource: List<SetoranKasirItemDto>
+        get() = when (selectedTab) {
+            SetoranFilterTab.APPROVED -> approvedItems
+            SetoranFilterTab.REJECTED -> rejectedItems
+            SetoranFilterTab.PENDING -> emptyList()
+        }
+
+    val pagedHistoryItems: List<SetoranKasirItemDto>
+        get() = activeHistorySource.take(historyLimit)
+
+    val totalActiveHistoryCount: Int
+        get() = activeHistorySource.size
 }
 
 sealed interface AdminSetoranEvent {
     data object Load : AdminSetoranEvent
     data object Refresh : AdminSetoranEvent
+    data class SelectTab(val tab: SetoranFilterTab) : AdminSetoranEvent
     data class RequestAction(val item: SetoranKasirItemDto, val action: String) : AdminSetoranEvent
     data object DismissConfirm : AdminSetoranEvent
     data object ConfirmAction : AdminSetoranEvent
@@ -77,6 +105,9 @@ class AdminSetoranViewModel(
         when (event) {
             AdminSetoranEvent.Load -> loadSetoran(isRefresh = false)
             AdminSetoranEvent.Refresh -> loadSetoran(isRefresh = true)
+            is AdminSetoranEvent.SelectTab -> {
+                _uiState.update { it.copy(selectedTab = event.tab, historyLimit = 20) }
+            }
             is AdminSetoranEvent.RequestAction -> {
                 _uiState.update { it.copy(pendingConfirm = PendingSetoranAction(event.item, event.action)) }
             }
@@ -136,7 +167,13 @@ class AdminSetoranViewModel(
         if (actionJob?.isActive == true) return
         val id = pending.item.resolvedId
         actionJob = viewModelScope.launch {
-            _uiState.update { it.copy(processingId = id, pendingConfirm = null) }
+            _uiState.update {
+                it.copy(
+                    processingId = id,
+                    processingAction = pending.action,
+                    pendingConfirm = null,
+                )
+            }
             try {
                 when (val res = repository.approveSetoranKasir(id, pending.action)) {
                     is ApiResult.Success -> {
@@ -150,7 +187,7 @@ class AdminSetoranViewModel(
             } catch (e: CancellationException) {
                 throw e
             } finally {
-                _uiState.update { it.copy(processingId = null) }
+                _uiState.update { it.copy(processingId = null, processingAction = null) }
             }
         }
     }

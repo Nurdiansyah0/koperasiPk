@@ -19,6 +19,10 @@ val apiBaseUrl: String = localProps.getProperty("API_BASE_URL")
     ?.takeIf { it.isNotBlank() }
     ?: "http://10.0.2.2:8000/laravel/api/"
 
+val sentryDsn: String = localProps.getProperty("SENTRY_DSN")
+    ?.takeIf { it.isNotBlank() }
+    ?: System.getenv("SENTRY_DSN_ANDROID") ?: ""
+
 android {
     namespace = "id.koperasipk.app"
     compileSdk = 35
@@ -32,6 +36,24 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
+        buildConfigField("String", "SENTRY_DSN", "\"$sentryDsn\"")
+    }
+
+    flavorDimensions += "env"
+    productFlavors {
+        create("dev") {
+            dimension = "env"
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+            resValue("string", "app_name", "Koperasi PK (Dev)")
+        }
+        create("prod") {
+            dimension = "env"
+            val prodApiUrl = localProps.getProperty("PROD_API_BASE_URL")
+                ?.takeIf { it.isNotBlank() }
+                ?: "https://koperasipkbatam.my.id/laravel/api/"
+            buildConfigField("String", "API_BASE_URL", "\"$prodApiUrl\"")
+        }
     }
 
     buildTypes {
@@ -108,9 +130,16 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 
     debugImplementation(libs.leakcanary.android)
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+
+    // Sentry Android SDK — crash & error tracking (opsional, skip jika DSN kosong)
+    implementation("io.sentry:sentry-android:7.19.1")
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.turbine)
+
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
 }

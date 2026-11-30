@@ -497,6 +497,8 @@ class AnggotaApiContractTest {
             flow.value = items
         }
 
+        override suspend fun getAll(): List<CachedBarangEntity> = stored
+
         override fun observeBarang(query: String, limit: Int): Flow<List<CachedBarangEntity>> = flow
 
         override fun observeAvailableBarang(query: String, limit: Int): Flow<List<CachedBarangEntity>> = flow

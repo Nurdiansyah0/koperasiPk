@@ -44,7 +44,9 @@ data class AdminSelisihUiState(
         get() {
             val q = searchQuery.trim().lowercase()
             if (q.isEmpty()) return rekapList
-            return rekapList.filter { it.kasirName.lowercase().contains(q) }
+            return rekapList.filter {
+                it.kasirName.lowercase().contains(q) || it.kasirId.toString().contains(q)
+            }
         }
 
     val filteredRiwayat: List<RiwayatSelisihShiftDto>
@@ -89,6 +91,7 @@ sealed interface AdminSelisihEvent {
     data object Load : AdminSelisihEvent
     data object Refresh : AdminSelisihEvent
     data class TabChanged(val tab: SelisihTab) : AdminSelisihEvent
+    data class DrillDownKasir(val kasirName: String) : AdminSelisihEvent
     data class SearchChanged(val query: String) : AdminSelisihEvent
     data class PageChanged(val page: Int) : AdminSelisihEvent
     data class OpenShiftDetail(val shift: RiwayatSelisihShiftDto) : AdminSelisihEvent
@@ -120,6 +123,13 @@ class AdminSelisihViewModel(
             AdminSelisihEvent.Load -> loadData(isRefresh = false)
             AdminSelisihEvent.Refresh -> loadData(isRefresh = true)
             is AdminSelisihEvent.TabChanged -> _uiState.update { it.copy(activeTab = event.tab, currentPage = 1) }
+            is AdminSelisihEvent.DrillDownKasir -> _uiState.update {
+                it.copy(
+                    activeTab = SelisihTab.RIWAYAT,
+                    searchQuery = event.kasirName,
+                    currentPage = 1,
+                )
+            }
             is AdminSelisihEvent.SearchChanged -> _uiState.update { it.copy(searchQuery = event.query, currentPage = 1) }
             is AdminSelisihEvent.PageChanged -> _uiState.update { it.copy(currentPage = event.page.coerceIn(1, it.totalPages)) }
             is AdminSelisihEvent.OpenShiftDetail -> _uiState.update { it.copy(selectedShiftDetail = event.shift) }

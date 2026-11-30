@@ -37,14 +37,43 @@ class RiwayatTransaksiViewModel(
         when (event) {
             RiwayatTransaksiEvent.Refresh -> {
                 val s = _uiState.value
-                load(page = s.currentPage, awal = s.tanggalAwal, akhir = s.tanggalAkhir, isRefresh = true)
+                load(page = 1, awal = s.tanggalAwal, akhir = s.tanggalAkhir, isRefresh = true, append = false)
+            }
+            RiwayatTransaksiEvent.LoadNextPage -> {
+                val s = _uiState.value
+                if (s.canLoadMore) {
+                    load(page = s.currentPage + 1, awal = s.tanggalAwal, akhir = s.tanggalAkhir, isRefresh = false, append = true)
+                }
             }
             is RiwayatTransaksiEvent.DatePresetSelected -> applyPreset(event.preset)
+            is RiwayatTransaksiEvent.CustomDateRangeSelected -> {
+                _uiState.update {
+                    it.copy(
+                        datePreset = DateFilterPreset.KUSTOM,
+                        tanggalAwal = event.awal,
+                        tanggalAkhir = event.akhir,
+                        showCustomDateRow = false,
+                    )
+                }
+                load(page = 1, awal = event.awal, akhir = event.akhir, isRefresh = false, append = false)
+            }
             is RiwayatTransaksiEvent.TanggalAwalChanged -> _uiState.update { it.copy(tanggalAwal = event.value) }
             is RiwayatTransaksiEvent.TanggalAkhirChanged -> _uiState.update { it.copy(tanggalAkhir = event.value) }
             RiwayatTransaksiEvent.ApplyCustomDate -> {
                 val s = _uiState.value
-                load(page = 1, awal = s.tanggalAwal, akhir = s.tanggalAkhir, isRefresh = false)
+                load(page = 1, awal = s.tanggalAwal, akhir = s.tanggalAkhir, isRefresh = false, append = false)
+            }
+            RiwayatTransaksiEvent.ResetFilters -> {
+                _uiState.update {
+                    it.copy(
+                        datePreset = DateFilterPreset.SEMUA,
+                        tanggalAwal = "",
+                        tanggalAkhir = "",
+                        showCustomDateRow = false,
+                        paymentFilter = PaymentFilter.SEMUA,
+                    )
+                }
+                load(page = 1, awal = "", akhir = "", isRefresh = false, append = false)
             }
             is RiwayatTransaksiEvent.PaymentFilterSelected -> _uiState.update {
                 it.copy(paymentFilter = event.filter)
@@ -111,13 +140,14 @@ class RiwayatTransaksiViewModel(
         load(page = 1, awal = awal, akhir = akhir, isRefresh = false)
     }
 
-    private fun load(page: Int, awal: String, akhir: String, isRefresh: Boolean) {
+    private fun load(page: Int, awal: String, akhir: String, isRefresh: Boolean, append: Boolean = false) {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
-                    isLoading = !isRefresh && it.items.isEmpty(),
+                    isLoading = !isRefresh && !append && it.items.isEmpty(),
                     isRefreshing = isRefresh,
+                    isLoadingMore = append,
                     errorMessage = null,
                 )
             }
@@ -129,12 +159,19 @@ class RiwayatTransaksiViewModel(
             when (val res = repository.getHistoryTransaksi(req)) {
                 is ApiResult.Success -> {
                     val paginator = res.data
-                    _uiState.update {
-                        it.copy(
+                    _uiState.update { state ->
+                        val nextItems = if (append) {
+                            val existingIds = state.items.map { it.resolvedId }.toHashSet()
+                            state.items + paginator.data.filter { existingIds.add(it.resolvedId) }
+                        } else {
+                            paginator.data
+                        }
+                        state.copy(
                             isLoading = false,
                             isRefreshing = false,
+                            isLoadingMore = false,
                             errorMessage = null,
-                            items = paginator.data,
+                            items = nextItems,
                             currentPage = paginator.currentPage,
                             lastPage = paginator.lastPage.coerceAtLeast(1),
                             totalCount = paginator.total,
@@ -148,11 +185,12 @@ class RiwayatTransaksiViewModel(
                             it.copy(
                                 isLoading = false,
                                 isRefreshing = false,
+                                isLoadingMore = false,
                                 errorMessage = res.message,
                             )
                         }
                     } else {
-                        _uiState.update { it.copy(isLoading = false, isRefreshing = false) }
+                        _uiState.update { it.copy(isLoading = false, isRefreshing = false, isLoadingMore = false) }
                         _effects.send(RiwayatTransaksiEffect.ShowMessage(res.message))
                     }
                 }

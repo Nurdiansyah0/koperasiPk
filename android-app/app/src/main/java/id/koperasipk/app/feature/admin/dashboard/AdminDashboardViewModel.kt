@@ -21,8 +21,6 @@ import kotlinx.coroutines.launch
 data class AdminDashboardUiState(
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
-    val isApplyingPkm: Boolean = false,
-    val showConfirmAutoPkm: Boolean = false,
     val data: AdminDashboardResponse? = null,
     val errorMessage: String? = null,
 )
@@ -30,9 +28,6 @@ data class AdminDashboardUiState(
 sealed interface AdminDashboardEvent {
     data object Load : AdminDashboardEvent
     data object Refresh : AdminDashboardEvent
-    data object RequestAutoPkm : AdminDashboardEvent
-    data object DismissAutoPkm : AdminDashboardEvent
-    data object ConfirmAutoPkm : AdminDashboardEvent
 }
 
 sealed interface AdminDashboardEffect {
@@ -50,7 +45,6 @@ class AdminDashboardViewModel(
     val effects = _effects.receiveAsFlow()
 
     private var loadJob: Job? = null
-    private var autoPkmJob: Job? = null
 
     init {
         loadDashboard(isRefresh = false)
@@ -60,13 +54,6 @@ class AdminDashboardViewModel(
         when (event) {
             AdminDashboardEvent.Load -> loadDashboard(isRefresh = false)
             AdminDashboardEvent.Refresh -> loadDashboard(isRefresh = true)
-            AdminDashboardEvent.RequestAutoPkm -> {
-                _uiState.update { it.copy(showConfirmAutoPkm = true) }
-            }
-            AdminDashboardEvent.DismissAutoPkm -> {
-                _uiState.update { it.copy(showConfirmAutoPkm = false) }
-            }
-            AdminDashboardEvent.ConfirmAutoPkm -> executeAutoPkm()
         }
     }
 
@@ -109,28 +96,6 @@ class AdminDashboardViewModel(
                 throw e
             } finally {
                 _uiState.update { it.copy(isLoading = false, isRefreshing = false) }
-            }
-        }
-    }
-
-    private fun executeAutoPkm() {
-        if (autoPkmJob?.isActive == true) return
-        autoPkmJob = viewModelScope.launch {
-            _uiState.update { it.copy(isApplyingPkm = true, showConfirmAutoPkm = false) }
-            try {
-                when (val res = repository.autoCalculatePkm(days = 30, leadTimeDays = 4)) {
-                    is ApiResult.Success -> {
-                        _effects.send(AdminDashboardEffect.ShowMessage(res.data))
-                        loadDashboard(isRefresh = true)
-                    }
-                    is ApiResult.Error -> {
-                        _effects.send(AdminDashboardEffect.ShowMessage(res.message, isError = true))
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } finally {
-                _uiState.update { it.copy(isApplyingPkm = false) }
             }
         }
     }

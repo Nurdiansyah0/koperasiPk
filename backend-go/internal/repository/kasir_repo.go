@@ -199,7 +199,7 @@ func (r *KasirRepo) calculateSaldoKasKasir(ctx context.Context, kasirID int) flo
 	if hasShift {
 		_ = r.db.GetContext(ctx, &cashWithdrawals, `
 			SELECT COALESCE(SUM(nominal), 0) FROM tarik_tunai
-			WHERE kasir_id = ? AND status IN ('completed', 'approved') AND created_at >= ?
+			WHERE kasir_id = ? AND status IN ('completed', 'approved') AND COALESCE(approved_at, created_at) >= ?
 		`, kasirID, shiftStart)
 	} else {
 		_ = r.db.GetContext(ctx, &cashWithdrawals, `
@@ -289,6 +289,26 @@ func (r *KasirRepo) GetDashboard(kasirID int) (*model.DashboardKasirDTO, error) 
 
 	saldoKas := r.calculateSaldoKasKasir(ctx, kasirID)
 
+	var anggotaShu struct {
+		AnggotaID int     `db:"anggota_id"`
+		Shu       float64 `db:"shu"`
+	}
+	_ = r.db.GetContext(ctx, &anggotaShu, `
+		SELECT anggota_id, COALESCE(shu, 0) as shu FROM anggota WHERE user_id = ? LIMIT 1
+	`, kasirID)
+
+	var shuBulanIni float64
+	if anggotaShu.AnggotaID > 0 {
+		now := nowWIB()
+		startOfMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()).Format("2006-01-02 15:04:05")
+		endOfMonth := time.Date(now.Year(), now.Month()+1, 0, 23, 59, 59, 0, now.Location()).Format("2006-01-02 15:04:05")
+		_ = r.db.GetContext(ctx, &shuBulanIni, `
+			SELECT COALESCE(SUM(shu_60_percent), 0)
+			FROM shu_distribusi
+			WHERE anggota_id = ? AND created_at >= ? AND created_at <= ?
+		`, anggotaShu.AnggotaID, startOfMonth, endOfMonth)
+	}
+
 	var pendingSerahTerima int
 	_ = r.db.GetContext(ctx, &pendingSerahTerima, `
 		SELECT COUNT(*) FROM serah_terima_kasir WHERE kasir_to = ? AND status = 'pending'
@@ -309,6 +329,8 @@ func (r *KasirRepo) GetDashboard(kasirID int) (*model.DashboardKasirDTO, error) 
 		TotalItemTerjualHariIni: itemTerjual,
 		TotalTransaksiDilayani:  totalDilayani,
 		SaldoKas:                saldoKas,
+		Shu:                     anggotaShu.Shu,
+		ShuBulanIni:             shuBulanIni,
 		PendingSerahTerima:      pendingSerahTerima,
 		PendingPesanan:          pendingPesanan,
 		PendingHutang:           pendingHutang,
@@ -380,8 +402,7 @@ func (r *KasirRepo) GetDataBarang() ([]model.BarangKasirDTO, error) {
 	err := r.db.SelectContext(ctx, &rows, `
 		SELECT barang_id, COALESCE(nama_barang, '') as nama_barang, stok_toko, COALESCE(harga_jual, 0) as harga_jual
 		FROM barang
-		WHERE stok_toko > 0
-		ORDER BY nama_barang ASC
+		ORDER BY CASE WHEN stok_toko > 0 THEN 0 ELSE 1 END, nama_barang ASC
 	`)
 	if err != nil {
 		return nil, err
@@ -670,37 +691,40 @@ func (r *KasirRepo) BuatTransaksi(kasirID int, req *model.BuatTransaksiRequest) 
 		metode = "ewallet"
 	}
 
-	if metode == "ewallet" {
-		if anggota.Saldo < totalHarga {
-			return nil, model.NewAppError(400, fmt.Sprintf("Gagal: Saldo tidak mencukupi. Saldo tersedia: %s", formatRupiah(anggota.Saldo)))
-		}
-		anggota.Saldo -= totalHarga
-		if _, err := tx.ExecContext(ctx, `UPDATE anggota SET saldo = ? WHERE anggota_id = ?`, anggota.Saldo, anggota.AnggotaID); err != nil {
-			return nil, err
-		}
-	} else if metode == "hutang" {
-		allowance := 0.0
-		if anggota.SimpananPokok > 0 {
-			allowance = 100000.0
-		}
-		limitHutang := 0.0
-		if anggota.SimpananPokok > 0 {
-			limitHutang = anggota.SimpananPokok + allowance
-		}
-		sisaLimit := math.Max(0, limitHutang-anggota.Hutang)
-		if totalHarga > sisaLimit {
-			return nil, model.NewAppError(400, fmt.Sprintf("Gagal: Total belanja %s melebihi sisa limit hutang %s", formatRupiah(totalHarga), formatRupiah(sisaLimit)))
-		}
-		anggota.Hutang += totalHarga
-		if _, err := tx.ExecContext(ctx, `UPDATE anggota SET hutang = ? WHERE anggota_id = ?`, anggota.Hutang, anggota.AnggotaID); err != nil {
-			return nil, err
-		}
-	}
-
 	nowStr := nowWIBString()
 	hasTarikTunai := req.SertakanTarikTunai != nil && *req.SertakanTarikTunai && req.TarikTunaiNominal != nil && *req.TarikTunaiNominal > 0
 	var tarikTunaiData *model.PosTarikTunaiResultDTO
 	var tarikID int64
+
+	// Only deduct ewallet / add hutang when NOT settled via potong_tarik_tunai (prevents double-charge).
+	if !hasTarikTunai {
+		if metode == "ewallet" {
+			if anggota.Saldo < totalHarga {
+				return nil, model.NewAppError(400, fmt.Sprintf("Gagal: Saldo tidak mencukupi. Saldo tersedia: %s", formatRupiah(anggota.Saldo)))
+			}
+			anggota.Saldo -= totalHarga
+			if _, err := tx.ExecContext(ctx, `UPDATE anggota SET saldo = ? WHERE anggota_id = ?`, anggota.Saldo, anggota.AnggotaID); err != nil {
+				return nil, err
+			}
+		} else if metode == "hutang" {
+			allowance := 0.0
+			if anggota.SimpananPokok > 0 {
+				allowance = 100000.0
+			}
+			limitHutang := 0.0
+			if anggota.SimpananPokok > 0 {
+				limitHutang = anggota.SimpananPokok + allowance
+			}
+			sisaLimit := math.Max(0, limitHutang-anggota.Hutang)
+			if totalHarga > sisaLimit {
+				return nil, model.NewAppError(400, fmt.Sprintf("Gagal: Total belanja %s melebihi sisa limit hutang %s", formatRupiah(totalHarga), formatRupiah(sisaLimit)))
+			}
+			anggota.Hutang += totalHarga
+			if _, err := tx.ExecContext(ctx, `UPDATE anggota SET hutang = ? WHERE anggota_id = ?`, anggota.Hutang, anggota.AnggotaID); err != nil {
+				return nil, err
+			}
+		}
+	}
 
 	if hasTarikTunai {
 		nominalTarik := *req.TarikTunaiNominal
@@ -1588,7 +1612,7 @@ func (r *KasirRepo) GetAntreanTarikTunai() ([]model.AntreanTarikTunaiDTO, error)
 		FROM tarik_tunai t
 		LEFT JOIN anggota a ON a.anggota_id = t.anggota_id
 		LEFT JOIN transaksi trx ON trx.transaksi_id = t.transaksi_id
-		WHERE t.status = 'pending'
+		WHERE t.status = 'pending' AND (trx.transaksi_id IS NULL OR trx.status != 'pending')
 		ORDER BY t.created_at ASC, t.tarik_id ASC
 	`)
 	if err != nil {
@@ -1647,6 +1671,12 @@ func (r *KasirRepo) ProsesTarikTunai(kasirID int, req *model.ProsesTarikTunaiReq
 	`, req.TarikID)
 	if err != nil || t.Status != "pending" {
 		return "", nil, model.NewAppError(400, "Tiket penarikan tidak valid atau sudah diproses.")
+	}
+	if t.TransaksiID != nil {
+		var trxStatus string
+		if errTrx := tx.GetContext(ctx, &trxStatus, `SELECT status FROM transaksi WHERE transaksi_id = ?`, *t.TransaksiID); errTrx == nil && trxStatus == "pending" {
+			return "", nil, model.NewAppError(400, "Tiket penarikan ini terikat pesanan belanja pending. Proses melalui menu Pesanan Anggota.")
+		}
 	}
 
 	var anggota struct {
@@ -2040,13 +2070,113 @@ func (r *KasirRepo) GetLatestPendingOrders(kasirID int) (*model.LatestPendingOrd
 		latestOrder = &orders[0]
 	}
 
+	var totalPendingCount int
+	_ = r.db.GetContext(ctx, &totalPendingCount, `SELECT COUNT(*) FROM transaksi WHERE status = 'pending'`)
+
+	alerts := make([]model.LatestAlertDTO, 0, 4)
+	if latestOrder != nil {
+		sub := latestOrder.ItemsSummary
+		if sub == "" {
+			sub = fmt.Sprintf("%d Barang", latestOrder.ItemsCount)
+		}
+		alerts = append(alerts, model.LatestAlertDTO{
+			AlertType: "pesanan",
+			RefID:     latestOrder.TransaksiID,
+			Title:     latestOrder.NamaAnggota,
+			Subtitle:  sub,
+			Amount:    latestOrder.TotalHarga,
+			CreatedAt: latestOrder.CreatedAt,
+		})
+	}
+
+	var hutangRow struct {
+		PembayaranID int     `db:"pembayaran_id"`
+		NamaAnggota  string  `db:"nama_anggota"`
+		Nominal      float64 `db:"nominal"`
+		CreatedAt    *string `db:"created_at"`
+	}
+	if err := r.db.GetContext(ctx, &hutangRow, `
+		SELECT p.pembayaran_id, COALESCE(a.nama_lengkap, 'Anggota') as nama_anggota,
+		       COALESCE(p.nominal, 0) as nominal, p.created_at
+		FROM pembayaran_hutang p
+		LEFT JOIN anggota a ON a.anggota_id = p.anggota_id
+		WHERE p.status = 'pending'
+		ORDER BY p.created_at DESC, p.pembayaran_id DESC
+		LIMIT 1
+	`); err == nil && hutangRow.PembayaranID > 0 {
+		alerts = append(alerts, model.LatestAlertDTO{
+			AlertType: "hutang",
+			RefID:     hutangRow.PembayaranID,
+			Title:     hutangRow.NamaAnggota,
+			Subtitle:  "Konfirmasi pembayaran hutang",
+			Amount:    hutangRow.Nominal,
+			CreatedAt: hutangRow.CreatedAt,
+		})
+	}
+
+	var serahRow struct {
+		SerahID       int     `db:"serah_id"`
+		KasirFromName string  `db:"kasir_from_name"`
+		CreatedAt     *string `db:"created_at"`
+	}
+	if err := r.db.GetContext(ctx, &serahRow, `
+		SELECT st.serah_id, COALESCE(NULLIF(a.nama_lengkap, ''), u.username, 'Kasir') as kasir_from_name, st.created_at
+		FROM serah_terima_kasir st
+		LEFT JOIN users u ON u.user_id = st.kasir_from
+		LEFT JOIN anggota a ON a.user_id = st.kasir_from
+		WHERE st.kasir_to = ? AND st.status = 'pending'
+		ORDER BY st.created_at DESC, st.serah_id DESC
+		LIMIT 1
+	`, kasirID); err == nil && serahRow.SerahID > 0 {
+		alerts = append(alerts, model.LatestAlertDTO{
+			AlertType: "serah_terima",
+			RefID:     serahRow.SerahID,
+			Title:     serahRow.KasirFromName,
+			Subtitle:  "Pengajuan serah terima shift masuk",
+			Amount:    0,
+			CreatedAt: serahRow.CreatedAt,
+		})
+	}
+
+	var tarikRow struct {
+		TarikID       int     `db:"tarik_id"`
+		KodePenarikan string  `db:"kode_penarikan"`
+		NamaAnggota   string  `db:"nama_anggota"`
+		Nominal       float64 `db:"nominal"`
+		CreatedAt     *string `db:"created_at"`
+	}
+	if err := r.db.GetContext(ctx, &tarikRow, `
+		SELECT tt.tarik_id, COALESCE(tt.kode_penarikan, '') as kode_penarikan,
+		       COALESCE(a.nama_lengkap, 'Anggota') as nama_anggota,
+		       COALESCE(tt.nominal, 0) as nominal, tt.created_at
+		FROM tarik_tunai tt
+		LEFT JOIN anggota a ON a.anggota_id = tt.anggota_id
+		WHERE tt.status = 'pending'
+		ORDER BY tt.created_at DESC, tt.tarik_id DESC
+		LIMIT 1
+	`); err == nil && tarikRow.TarikID > 0 {
+		sub := "Pengajuan tarik tunai"
+		if tarikRow.KodePenarikan != "" {
+			sub = fmt.Sprintf("Tiket #%s", tarikRow.KodePenarikan)
+		}
+		alerts = append(alerts, model.LatestAlertDTO{
+			AlertType: "tarik_tunai",
+			RefID:     tarikRow.TarikID,
+			Title:     tarikRow.NamaAnggota,
+			Subtitle:  sub,
+			Amount:    tarikRow.Nominal,
+			CreatedAt: tarikRow.CreatedAt,
+		})
+	}
+
 	nowTs := float64(time.Now().UnixNano()) / 1e9
 	return &model.LatestPendingOrdersResponse{
 		Success:         true,
 		IsActiveShift:   isActiveShift,
-		PendingCount:    len(orders),
+		PendingCount:    totalPendingCount,
 		LatestOrder:     latestOrder,
 		Orders:          orders,
+		LatestAlerts:    alerts,
 		ServerTimestamp: &nowTs,
 	}, nil
 }
@@ -2279,7 +2409,7 @@ func (r *KasirRepo) TolakPesananAnggota(kasirID int, transaksiIDs []int, alasan 
 		_ = tx.SelectContext(ctx, &details, `SELECT barang_id, jumlah FROM transaksi_detail WHERE transaksi_id = ?`, tid)
 		for _, d := range details {
 			_, _ = tx.ExecContext(ctx, `
-				UPDATE barang SET stok_toko = stok_toko + ?, stok = stok_toko + ? + COALESCE(stok_gudang, 0) WHERE barang_id = ?
+				UPDATE barang SET stok_toko = stok_toko + ?, stok = stok + ? WHERE barang_id = ?
 			`, d.Jumlah, d.Jumlah, d.BarangID)
 		}
 
@@ -2326,17 +2456,19 @@ func (r *KasirRepo) GetAllPembayaranHutang() ([]model.PembayaranHutangDTO, error
 		PembayaranID int     `db:"pembayaran_id"`
 		AnggotaID    int     `db:"anggota_id"`
 		NamaAnggota  *string `db:"nama_anggota"`
-		Nominal      float64 `db:"nominal"`
-		Status       string  `db:"status"`
-		CreatedAt    *string `db:"created_at"`
-		NamaKasir    *string `db:"nama_kasir"`
+		Nominal          float64 `db:"nominal"`
+		Status           string  `db:"status"`
+		MetodePembayaran string  `db:"metode_pembayaran"`
+		CreatedAt        *string `db:"created_at"`
+		NamaKasir        *string `db:"nama_kasir"`
 	}
 
 	var rows []Row
 	err := r.db.SelectContext(ctx, &rows, `
 		SELECT p.pembayaran_id, p.anggota_id,
 		       COALESCE(a.nama_lengkap, 'Unknown') as nama_anggota,
-		       COALESCE(p.nominal, 0) as nominal, p.status, p.created_at,
+		       COALESCE(p.nominal, 0) as nominal, p.status,
+		       COALESCE(p.metode_pembayaran, '') as metode_pembayaran, p.created_at,
 		       u.username as nama_kasir
 		FROM pembayaran_hutang p
 		LEFT JOIN anggota a ON a.anggota_id = p.anggota_id
@@ -2358,9 +2490,10 @@ func (r *KasirRepo) GetAllPembayaranHutang() ([]model.PembayaranHutangDTO, error
 			PembayaranID: row.PembayaranID,
 			AnggotaID:    row.AnggotaID,
 			NamaAnggota:  nama,
-			Nominal:      row.Nominal,
-			Status:       row.Status,
-			CreatedAt:    row.CreatedAt,
+			Nominal:          row.Nominal,
+			Status:           row.Status,
+			MetodePembayaran: row.MetodePembayaran,
+			CreatedAt:        row.CreatedAt,
 			NamaKasir:    row.NamaKasir,
 		})
 	}

@@ -7,13 +7,14 @@ import androidx.room.RoomDatabase
 import java.util.concurrent.Executors
 
 @Database(
-    entities = [CachedBarangEntity::class],
-    version = 1,
+    entities = [CachedBarangEntity::class, CachedAnggotaEntity::class],
+    version = 2,
     exportSchema = true,
 )
 abstract class KoperasiDatabase : RoomDatabase() {
 
     abstract fun barangDao(): BarangDao
+    abstract fun anggotaDao(): AnggotaDao
 
     companion object {
         private const val DB_NAME = "koperasi_pk_cache.db"

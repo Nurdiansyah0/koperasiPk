@@ -8,6 +8,7 @@ import id.koperasipk.app.core.common.ApiResult
 import id.koperasipk.app.feature.admin.data.AdminAnggotaDto
 import id.koperasipk.app.feature.admin.data.AdminRepository
 import id.koperasipk.app.feature.admin.data.KonversiShuDto
+import id.koperasipk.app.feature.admin.data.PendingShuReconciliationDto
 import id.koperasipk.app.feature.admin.data.ProsesKonversiShuRequest
 import id.koperasipk.app.feature.admin.data.ShuAnggotaDto
 import id.koperasipk.app.feature.admin.data.ShuDistribusiItemDto
@@ -27,9 +28,9 @@ import kotlinx.coroutines.launch
 
 enum class ShuTab {
     MASSAL,
+    REKONSILIASI,
     KOMPENSASI,
     INDIVIDUAL,
-    CONSENT,
     RIWAYAT,
     DISTRIBUSI,
 }
@@ -50,6 +51,7 @@ data class AdminShuUiState(
     val summary: ShuManagementSummaryDto = ShuManagementSummaryDto(),
     val anggotaList: List<ShuAnggotaDto> = emptyList(),
     val riwayatKonversi: List<KonversiShuDto> = emptyList(),
+    val pendingReconcilable: List<PendingShuReconciliationDto> = emptyList(),
     val distribusiItems: List<ShuDistribusiItemDto> = emptyList(),
     val distribusiSummary: ShuDistribusiSummaryDto? = null,
     val distribusiTahunFilter: String = "",
@@ -57,16 +59,34 @@ data class AdminShuUiState(
     val massPercentage: Int = 100,
     val showConfirmMassal: Boolean = false,
     val pendingDebtOffset: ShuAnggotaDto? = null,
+    val pendingReconcileTarget: PendingShuReconciliationDto? = null,
     val selectedIndividualAnggotaId: Int? = null,
     val individualNominalDigits: String = "",
+    val searchIndividual: String = "",
     val searchAnggota: String = "",
     val consentPage: Int = 1,
+    val riwayatPage: Int = 1,
     val distribusiPage: Int = 1,
     val topupForm: TopupShuFormState? = null,
     val errorMessage: String? = null,
 ) {
     val indebtedMembers: List<ShuAnggotaDto>
         get() = anggotaList.filter { it.hutang > 0.0 && it.shu > 0.0 }
+
+    val eligibleIndividualMembers: List<ShuAnggotaDto>
+        get() {
+            val base = anggotaList.filter { it.shu > 0.0 }
+            val q = searchIndividual.trim().lowercase()
+            if (q.isEmpty()) return base
+            return base.filter {
+                it.namaLengkap.lowercase().contains(q) || it.anggotaId.toString().contains(q)
+            }
+        }
+
+    val selectedIndividualMember: ShuAnggotaDto?
+        get() = selectedIndividualAnggotaId?.let { id ->
+            anggotaList.firstOrNull { it.anggotaId == id }
+        }
 
     val filteredConsentMembers: List<ShuAnggotaDto>
         get() {
@@ -86,6 +106,17 @@ data class AdminShuUiState(
             val from = (safe - 1) * PAGE_SIZE
             val to = minOf(from + PAGE_SIZE, filteredConsentMembers.size)
             return if (from < to) filteredConsentMembers.subList(from, to) else emptyList()
+        }
+
+    val totalRiwayatPages: Int
+        get() = ((riwayatKonversi.size + PAGE_SIZE - 1) / PAGE_SIZE).coerceAtLeast(1)
+
+    val pagedRiwayatItems: List<KonversiShuDto>
+        get() {
+            val safe = riwayatPage.coerceIn(1, totalRiwayatPages)
+            val from = (safe - 1) * PAGE_SIZE
+            val to = minOf(from + PAGE_SIZE, riwayatKonversi.size)
+            return if (from < to) riwayatKonversi.subList(from, to) else emptyList()
         }
 
     val totalDistribusiPages: Int
@@ -117,15 +148,22 @@ sealed interface AdminShuEvent {
     data object DismissDebtOffset : AdminShuEvent
     data object ConfirmDebtOffset : AdminShuEvent
 
-    data class IndividualMemberSelected(val anggotaId: Int) : AdminShuEvent
+    data class RequestReconcilePending(val item: PendingShuReconciliationDto) : AdminShuEvent
+    data object DismissReconcilePending : AdminShuEvent
+    data object ConfirmReconcilePending : AdminShuEvent
+
+    data class IndividualMemberSelected(val anggotaId: Int?) : AdminShuEvent
+    data class IndividualSearchChanged(val query: String) : AdminShuEvent
     data class IndividualNominalChanged(val digits: String) : AdminShuEvent
     data object SubmitIndividual : AdminShuEvent
 
     data class SearchChanged(val query: String) : AdminShuEvent
     data class ConsentPageChanged(val page: Int) : AdminShuEvent
+    data class RiwayatPageChanged(val page: Int) : AdminShuEvent
 
     data class DistribusiTahunChanged(val tahun: String) : AdminShuEvent
     data object ApplyDistribusiFilter : AdminShuEvent
+    data object ClearDistribusiFilter : AdminShuEvent
     data class DistribusiPageChanged(val page: Int) : AdminShuEvent
 
     data object OpenTopup : AdminShuEvent
@@ -169,19 +207,32 @@ class AdminShuViewModel(
             AdminShuEvent.DismissDebtOffset -> _uiState.update { it.copy(pendingDebtOffset = null) }
             AdminShuEvent.ConfirmDebtOffset -> submitDebtOffset()
 
+            is AdminShuEvent.RequestReconcilePending -> _uiState.update { it.copy(pendingReconcileTarget = event.item) }
+            AdminShuEvent.DismissReconcilePending -> _uiState.update { it.copy(pendingReconcileTarget = null) }
+            AdminShuEvent.ConfirmReconcilePending -> submitReconcilePending()
+
             is AdminShuEvent.IndividualMemberSelected -> _uiState.update { it.copy(selectedIndividualAnggotaId = event.anggotaId) }
+            is AdminShuEvent.IndividualSearchChanged -> _uiState.update { it.copy(searchIndividual = event.query) }
             is AdminShuEvent.IndividualNominalChanged -> _uiState.update { it.copy(individualNominalDigits = event.digits) }
             AdminShuEvent.SubmitIndividual -> submitIndividual()
 
             is AdminShuEvent.SearchChanged -> _uiState.update { it.copy(searchAnggota = event.query, consentPage = 1) }
             is AdminShuEvent.ConsentPageChanged -> _uiState.update { it.copy(consentPage = event.page.coerceIn(1, it.totalConsentPages)) }
+            is AdminShuEvent.RiwayatPageChanged -> _uiState.update { it.copy(riwayatPage = event.page.coerceIn(1, it.totalRiwayatPages)) }
 
             is AdminShuEvent.DistribusiTahunChanged -> _uiState.update { it.copy(distribusiTahunFilter = event.tahun) }
-            AdminShuEvent.ApplyDistribusiFilter -> loadAll(isRefresh = true)
+            AdminShuEvent.ApplyDistribusiFilter -> {
+                _uiState.update { it.copy(distribusiPage = 1) }
+                loadAll(isRefresh = true)
+            }
+            AdminShuEvent.ClearDistribusiFilter -> {
+                _uiState.update { it.copy(distribusiTahunFilter = "", distribusiPage = 1) }
+                loadAll(isRefresh = true)
+            }
             is AdminShuEvent.DistribusiPageChanged -> _uiState.update { it.copy(distribusiPage = event.page.coerceIn(1, it.totalDistribusiPages)) }
 
             AdminShuEvent.OpenTopup -> {
-                val first = _uiState.value.userDirectory.firstOrNull()?.username.orEmpty()
+                val first = _uiState.value.userDirectory.firstOrNull { it.username.isNotBlank() }?.username.orEmpty()
                 _uiState.update { it.copy(topupForm = TopupShuFormState(selectedUsername = first)) }
             }
             is AdminShuEvent.UpdateTopupForm -> _uiState.update { it.copy(topupForm = event.form) }
@@ -219,6 +270,7 @@ class AdminShuViewModel(
                                 summary = shuRes.data.summary,
                                 anggotaList = shuRes.data.anggota,
                                 riwayatKonversi = shuRes.data.riwayatKonversi,
+                                pendingReconcilable = shuRes.data.pendingReconcilable,
                                 distribusiItems = distSuccess?.data?.data ?: it.distribusiItems,
                                 distribusiSummary = distSuccess?.data?.summary ?: it.distribusiSummary,
                                 userDirectory = dirSuccess?.data ?: it.userDirectory,
@@ -288,6 +340,34 @@ class AdminShuViewModel(
                         anggotaId = target.anggotaId,
                         nominal = maxPotong,
                         keterangan = "Kompensasi Pelunasan Hutang dari Saldo SHU",
+                    )
+                )
+                when (res) {
+                    is ApiResult.Success -> {
+                        _effects.send(AdminShuEffect.ShowMessage(res.data))
+                        loadAll(isRefresh = true)
+                    }
+                    is ApiResult.Error -> _effects.send(AdminShuEffect.ShowMessage(res.message, isError = true))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                _uiState.update { it.copy(isSubmitting = false) }
+            }
+        }
+    }
+
+    private fun submitReconcilePending() {
+        val target = _uiState.value.pendingReconcileTarget ?: return
+        if (writeJob?.isActive == true) return
+        writeJob = viewModelScope.launch {
+            _uiState.update { it.copy(isSubmitting = true, pendingReconcileTarget = null) }
+            try {
+                val res = repository.prosesKonversiShu(
+                    ProsesKonversiShuRequest(
+                        mode = "rekonsiliasi_pending",
+                        anggotaId = target.anggotaId,
+                        transaksiId = target.transaksiId,
                     )
                 )
                 when (res) {

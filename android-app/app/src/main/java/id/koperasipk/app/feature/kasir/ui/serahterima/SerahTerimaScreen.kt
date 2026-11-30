@@ -1,6 +1,7 @@
 package id.koperasipk.app.feature.kasir.ui.serahterima
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,19 +11,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.AccountBalance
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -39,7 +39,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +52,7 @@ import id.koperasipk.app.core.common.CurrencyFormatter
 import id.koperasipk.app.core.common.DateFormatter
 import id.koperasipk.app.core.designsystem.BadgeVariant
 import id.koperasipk.app.core.designsystem.BrandEmeraldDark
+import id.koperasipk.app.core.designsystem.ConfirmDialog
 import id.koperasipk.app.core.designsystem.EmptyState
 import id.koperasipk.app.core.designsystem.ErrorState
 import id.koperasipk.app.core.designsystem.FilterChipBar
@@ -61,6 +64,12 @@ import id.koperasipk.app.core.designsystem.StatusBadge
 import id.koperasipk.app.core.designsystem.statusBadgeVariant
 import id.koperasipk.app.feature.kasir.data.SerahTerimaDto
 
+private val QUICK_SERAH_REJECT_REASONS = listOf(
+    "Uang fisik laci selisih",
+    "Stok fisik tidak cocok",
+    "Perlu hitung ulang",
+)
+
 @Composable
 fun SerahTerimaScreen(
     viewModel: SerahTerimaViewModel,
@@ -71,6 +80,7 @@ fun SerahTerimaScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    var confirmApproveItem by remember { mutableStateOf<SerahTerimaDto?>(null) }
 
     LaunchedEffect(viewModel) {
         viewModel.effects.collect { effect ->
@@ -91,6 +101,20 @@ fun SerahTerimaScreen(
                             text = "Tuliskan rincian alasan penolakan (misalnya selisih uang fisik laci atau stok rokok).",
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            QUICK_SERAH_REJECT_REASONS.forEach { reason ->
+                                FilterChip(
+                                    selected = state.alasanPenolakan == reason,
+                                    onClick = { viewModel.onEvent(SerahTerimaEvent.AlasanPenolakanChanged(reason)) },
+                                    label = { Text(reason) },
+                                )
+                            }
+                        }
                         OutlinedTextField(
                             value = state.alasanPenolakan,
                             onValueChange = { viewModel.onEvent(SerahTerimaEvent.AlasanPenolakanChanged(it)) },
@@ -125,28 +149,42 @@ fun SerahTerimaScreen(
                 filter = state.detailFilter,
                 isBusy = state.processingId != null,
                 onFilterChange = { viewModel.onEvent(SerahTerimaEvent.DetailFilterSelected(it)) },
-                onApprove = { viewModel.onEvent(SerahTerimaEvent.Approve(selected.resolvedId)) },
+                onApprove = { confirmApproveItem = selected },
                 onOpenReject = { viewModel.onEvent(SerahTerimaEvent.OpenRejectDialog) },
                 onDismiss = { viewModel.onEvent(SerahTerimaEvent.DismissDetail) },
             )
         }
     }
 
+    val approveTarget = confirmApproveItem
+    ConfirmDialog(
+        visible = approveTarget != null,
+        title = "Setujui Serah Terima Shift?",
+        message = if (approveTarget != null) {
+            val opname = approveTarget.hasilOpname
+            val selisihBarang = opname?.summary?.barangSelisih ?: 0
+            "Anda akan menerima shift dari @${approveTarget.kasirFromName.ifBlank { approveTarget.kasirFromUsername }} dengan Uang Fisik ${
+                CurrencyFormatter.format(opname?.uangFisik ?: 0.0)
+            }${if (selisihBarang > 0) " ($selisihBarang barang selisih)" else ""}."
+        } else {
+            ""
+        },
+        confirmLabel = "Ya, Setujui",
+        isDestructive = false,
+        isLoading = state.processingId != null,
+        onConfirm = {
+            approveTarget?.let { viewModel.onEvent(SerahTerimaEvent.Approve(it.resolvedId)) }
+            confirmApproveItem = null
+        },
+        onDismiss = { confirmApproveItem = null },
+    )
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
             KoperasiTopBar(
                 title = "Serah Terima Shift",
-                subtitle = "Rekonsiliasi kasir & audit stok toko",
                 onBack = onBack,
-                actions = {
-                    IconButton(onClick = onOpenSetoran) {
-                        Icon(Icons.Rounded.AccountBalance, contentDescription = "Setor Kas Admin")
-                    }
-                    IconButton(onClick = onOpenCreate) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Buat Serah Terima")
-                    }
-                },
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -202,6 +240,14 @@ fun SerahTerimaScreen(
 
                         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                             SerahTerimaTab.entries.forEachIndexed { idx, tab ->
+                                val tabText = if (tab == SerahTerimaTab.PENDING &&
+                                    state.activeTab == SerahTerimaTab.PENDING &&
+                                    state.items.isNotEmpty()
+                                ) {
+                                    "${tab.label} (${state.items.size})"
+                                } else {
+                                    tab.label
+                                }
                                 SegmentedButton(
                                     selected = state.activeTab == tab,
                                     onClick = { viewModel.onEvent(SerahTerimaEvent.TabSelected(tab)) },
@@ -210,7 +256,7 @@ fun SerahTerimaScreen(
                                         count = SerahTerimaTab.entries.size,
                                     ),
                                 ) {
-                                    Text(tab.label)
+                                    Text(tabText)
                                 }
                             }
                         }
@@ -237,14 +283,50 @@ fun SerahTerimaScreen(
                                 contentPadding = PaddingValues(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                items(
-                                    items = state.items,
-                                    key = { it.resolvedId },
-                                ) { item ->
-                                    SerahTerimaCard(
-                                        item = item,
-                                        onClick = { viewModel.onEvent(SerahTerimaEvent.SelectItem(item)) },
-                                    )
+                                if (state.activeTab == SerahTerimaTab.HISTORY) {
+                                    val grouped = state.items.groupBy { DateFormatter.dateKey(it.createdAt) }
+                                    grouped.forEach { (dateKey, dayItems) ->
+                                        val headerTitle = DateFormatter.formatGroupHeaderDate(dayItems.firstOrNull()?.createdAt)
+                                        item(key = "header_$dateKey") {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(top = 4.dp, bottom = 2.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = headerTitle,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                                Text(
+                                                    text = "${dayItems.size} shift",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                        items(
+                                            items = dayItems,
+                                            key = { it.resolvedId },
+                                        ) { item ->
+                                            SerahTerimaCard(
+                                                item = item,
+                                                onClick = { viewModel.onEvent(SerahTerimaEvent.SelectItem(item)) },
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    items(
+                                        items = state.items,
+                                        key = { it.resolvedId },
+                                    ) { item ->
+                                        SerahTerimaCard(
+                                            item = item,
+                                            onClick = { viewModel.onEvent(SerahTerimaEvent.SelectItem(item)) },
+                                        )
+                                    }
                                 }
 
                                 if (state.lastPage > 1) {

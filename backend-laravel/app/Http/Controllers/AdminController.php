@@ -162,6 +162,7 @@ class AdminController extends Controller
             'pkm' => 'nullable|integer|min:1',
             'harga_modal' => 'required|numeric',
             'harga_jual' => 'required|numeric',
+            'gambar' => 'nullable|string',
         ]);
 
         $pkm = (int) ($request->pkm ?: 1);
@@ -172,6 +173,7 @@ class AdminController extends Controller
 
         Barang::create([
             'nama_barang' => $request->nama_barang,
+            'gambar' => $request->gambar ?: null,
             'stok' => $totalStok,
             'stok_toko' => $stokToko,
             'stok_gudang' => $stokGudang,
@@ -197,6 +199,7 @@ class AdminController extends Controller
             'harga_jual' => 'sometimes|numeric|min:0',
             'tgl_kadaluarsa_toko' => 'nullable|date',
             'tgl_kadaluarsa_gudang' => 'nullable|date',
+            'gambar' => 'nullable|string',
         ]);
 
         $barang = Barang::find($validated['barang_id']);
@@ -206,6 +209,7 @@ class AdminController extends Controller
 
         $barang->update([
             'nama_barang' => $validated['nama_barang'],
+            'gambar' => $request->has('gambar') ? ($validated['gambar'] ?: null) : $barang->gambar,
             'pkm' => $validated['pkm'] ?? $barang->pkm ?? 1,
             'harga_modal' => $validated['harga_modal'] ?? $barang->harga_modal,
             'harga_jual' => $validated['harga_jual'] ?? $barang->harga_jual,
@@ -1799,6 +1803,44 @@ class AdminController extends Controller
                 ];
             });
 
+        $pendingReconcilable = Transaksi::with(['anggota', 'details.barang'])
+            ->where('status', 'pending')
+            ->whereNotNull('anggota_id')
+            ->whereIn(DB::raw("LOWER(COALESCE(metode_pembayaran, 'cash'))"), ['cash', 'tunai', 'qr', 'qris', 'transfer'])
+            ->orderBy('created_at', 'desc')
+            ->orderBy('transaksi_id', 'desc')
+            ->get()
+            ->filter(fn ($t) => $t->anggota !== null)
+            ->values()
+            ->map(function ($t) {
+                $saldoShu = (float) ($t->anggota->shu ?? 0);
+                $hutang = (float) ($t->anggota->hutang ?? 0);
+                $totalHarga = (float) ($t->total_harga ?? 0);
+                $surplus = round(max(0.0, $saldoShu - $hutang), 2);
+                $kekurangan = round(max(0.0, $totalHarga - $surplus), 2);
+                $itemsSummary = $t->details->map(function ($d) {
+                    $nama = $d->barang ? $d->barang->nama_barang : 'Barang';
+
+                    return ((int) $d->jumlah).'x '.$nama;
+                })->implode(', ');
+
+                return [
+                    'transaksi_id' => (int) $t->transaksi_id,
+                    'anggota_id' => (int) $t->anggota_id,
+                    'nama_anggota' => $t->anggota->nama_lengkap ?? 'Anggota',
+                    'total_harga' => $totalHarga,
+                    'total_keuntungan' => (float) ($t->total_keuntungan ?? 0),
+                    'metode_pembayaran' => strtolower((string) ($t->metode_pembayaran ?: 'cash')),
+                    'items_summary' => $itemsSummary,
+                    'created_at' => $t->created_at ? Carbon::parse($t->created_at)->toIso8601String() : null,
+                    'saldo_shu' => $saldoShu,
+                    'hutang' => $hutang,
+                    'surplus_shu' => $surplus,
+                    'kekurangan_shu' => $kekurangan,
+                    'can_reconcile' => $totalHarga > 0 && $surplus >= $totalHarga,
+                ];
+            });
+
         return response()->json([
             'success' => true,
             'data' => [
@@ -1812,6 +1854,7 @@ class AdminController extends Controller
                 ],
                 'anggota' => $anggotaList,
                 'riwayat_konversi' => $riwayatKonversi,
+                'pending_reconcilable' => $pendingReconcilable,
             ],
         ]);
     }
@@ -1820,8 +1863,9 @@ class AdminController extends Controller
     {
         $adminId = $this->checkAdmin($request);
         $request->validate([
-            'mode' => 'required|in:individual,ke_saldo_belanja,pelunasan_hutang,massal_ke_saldo',
+            'mode' => 'required|in:individual,ke_saldo_belanja,pelunasan_hutang,massal_ke_saldo,rekonsiliasi_pending',
             'anggota_id' => 'nullable|integer|exists:anggota,anggota_id',
+            'transaksi_id' => 'nullable|integer|exists:transaksi,transaksi_id',
             'nominal' => 'nullable|numeric|min:1',
             'persentase' => 'nullable|numeric|min:1|max:100',
             'keterangan' => 'nullable|string',

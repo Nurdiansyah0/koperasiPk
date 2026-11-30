@@ -58,12 +58,20 @@ data class PosUiState(
             return barangList
                 .filter { b ->
                     val matchesStock = when (catalogFilter) {
-                        PosCatalogFilter.SEMUA -> b.stok > 0
+                        PosCatalogFilter.SEMUA -> true
                         PosCatalogFilter.STOK_MENIPIS -> b.stok in 1..2
                     }
                     matchesStock && (q.isEmpty() || b.namaBarang.lowercase().contains(q))
                 }
-                .sortedWith(compareBy<BarangKasirDto> { if (it.stok <= 2) 0 else 1 }.thenBy { it.namaBarang.lowercase() })
+                .sortedWith(
+                    compareBy<BarangKasirDto> {
+                        when {
+                            it.stok <= 0 -> 2
+                            it.stok <= 2 -> 0
+                            else -> 1
+                        }
+                    }.thenBy { it.namaBarang.lowercase() },
+                )
         }
 
     val filteredAnggota: List<AnggotaKasirDto>

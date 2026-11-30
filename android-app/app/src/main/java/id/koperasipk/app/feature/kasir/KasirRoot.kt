@@ -6,14 +6,16 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AccountCircle
-import androidx.compose.material.icons.rounded.Dashboard
-import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.PointOfSale
-import androidx.compose.material.icons.rounded.ShoppingBag
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -21,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
@@ -41,7 +44,12 @@ import id.koperasipk.app.core.designsystem.BottomNavItem
 import id.koperasipk.app.core.designsystem.KoperasiBottomBar
 import id.koperasipk.app.core.notification.OrderNotificationHelper
 import id.koperasipk.app.feature.akun.AkunSayaScreen
-import id.koperasipk.app.feature.kasir.components.OrderAlertDialog
+import id.koperasipk.app.feature.anggota.HistoriShuScreen
+import id.koperasipk.app.feature.anggota.HistoriShuViewModel
+import id.koperasipk.app.feature.anggota.KeuanganScreen
+import id.koperasipk.app.feature.anggota.KeuanganViewModel
+import id.koperasipk.app.feature.anggota.createAnggotaRepository
+import id.koperasipk.app.feature.kasir.components.KasirLiveBanner
 import id.koperasipk.app.feature.kasir.data.KasirApi
 import id.koperasipk.app.feature.kasir.data.NetworkKasirRepository
 import id.koperasipk.app.feature.kasir.notification.KasirOrderMonitorService
@@ -49,13 +57,14 @@ import id.koperasipk.app.feature.kasir.ui.dashboard.KasirDashboardScreen
 import id.koperasipk.app.feature.kasir.ui.dashboard.KasirDashboardViewModel
 import id.koperasipk.app.feature.kasir.ui.hutang.PembayaranHutangScreen
 import id.koperasipk.app.feature.kasir.ui.hutang.PembayaranHutangViewModel
-import id.koperasipk.app.feature.kasir.ui.lainnya.KasirLainnyaScreen
 import id.koperasipk.app.feature.kasir.ui.pesanan.PesananAnggotaScreen
 import id.koperasipk.app.feature.kasir.ui.pesanan.PesananAnggotaViewModel
 import id.koperasipk.app.feature.kasir.ui.pos.PosScreen
 import id.koperasipk.app.feature.kasir.ui.pos.PosViewModel
 import id.koperasipk.app.feature.kasir.ui.riwayat.RiwayatTransaksiScreen
 import id.koperasipk.app.feature.kasir.ui.riwayat.RiwayatTransaksiViewModel
+import id.koperasipk.app.feature.kasir.ui.riwayatkasir.RiwayatKasirScreen
+import id.koperasipk.app.feature.kasir.ui.riwayatkasir.RiwayatKasirViewModel
 import id.koperasipk.app.feature.kasir.ui.serahterima.BuatSerahTerimaScreen
 import id.koperasipk.app.feature.kasir.ui.serahterima.BuatSerahTerimaViewModel
 import id.koperasipk.app.feature.kasir.ui.serahterima.SerahTerimaScreen
@@ -74,10 +83,12 @@ private object KasirRoutes {
 
     const val HUTANG = "kasir/hutang"
     const val RIWAYAT = "kasir/riwayat"
+    const val RIWAYAT_KASIR = "kasir/riwayat-kasir"
     const val SETORAN = "kasir/setoran"
     const val TARIK_TUNAI = "kasir/tarik-tunai"
     const val SERAH_TERIMA = "kasir/serah-terima"
     const val BUAT_SERAH_TERIMA = "kasir/serah-terima/buat"
+    const val HISTORI_SHU = "kasir/histori-shu"
 }
 
 @Composable
@@ -162,7 +173,18 @@ fun KasirRoot(
     LaunchedEffect(shellViewModel) {
         shellViewModel.effects.collect { effect ->
             when (effect) {
-                KasirShellEffect.NavigateToPesanan -> navigateToTopLevel(KasirRoutes.PESANAN)
+                KasirShellEffect.NavigateToPesanan -> navController.navigate(KasirRoutes.PESANAN) {
+                    launchSingleTop = true
+                }
+                KasirShellEffect.NavigateToHutang -> navController.navigate(KasirRoutes.HUTANG) {
+                    launchSingleTop = true
+                }
+                KasirShellEffect.NavigateToSerahTerima -> navController.navigate(KasirRoutes.SERAH_TERIMA) {
+                    launchSingleTop = true
+                }
+                KasirShellEffect.NavigateToTarikTunai -> navController.navigate(KasirRoutes.TARIK_TUNAI) {
+                    launchSingleTop = true
+                }
                 is KasirShellEffect.ShowMessage -> snackbarHostState.showSnackbar(effect.message)
             }
         }
@@ -173,41 +195,31 @@ fun KasirRoot(
         when (deepLink.route) {
             KasirRoutes.PESANAN -> {
                 shellViewModel.onEvent(KasirShellEvent.DismissOrderAlert)
-                navigateToTopLevel(KasirRoutes.PESANAN)
+                navController.navigate(KasirRoutes.PESANAN) {
+                    launchSingleTop = true
+                }
                 shellViewModel.onEvent(KasirShellEvent.PollNow)
             }
         }
         onDeepLinkConsumed()
     }
 
-    OrderAlertDialog(
-        order = shellState.activeOrderAlert,
-        onDismiss = { shellViewModel.onEvent(KasirShellEvent.DismissOrderAlert) },
-        onOpenOrders = { shellViewModel.onEvent(KasirShellEvent.OpenOrdersFromAlert) },
-    )
-
-    val bottomItems = remember(shellState.pendingOrdersCount) {
+    val bottomItems = remember {
         listOf(
             BottomNavItem(
                 route = KasirRoutes.DASHBOARD,
-                label = "Dashboard",
-                icon = Icons.Rounded.Dashboard,
+                label = "Home",
+                icon = Icons.Rounded.Home,
             ),
             BottomNavItem(
-                route = KasirRoutes.POS,
-                label = "POS",
-                icon = Icons.Rounded.PointOfSale,
-            ),
-            BottomNavItem(
-                route = KasirRoutes.PESANAN,
-                label = "Pesanan",
-                icon = Icons.Rounded.ShoppingBag,
-                badgeCount = shellState.pendingOrdersCount,
+                route = KasirRoutes.RIWAYAT_KASIR,
+                label = "Riwayat",
+                icon = Icons.Rounded.History,
             ),
             BottomNavItem(
                 route = KasirRoutes.LAINNYA,
-                label = "Lainnya",
-                icon = Icons.Rounded.GridView,
+                label = "Keuangan",
+                icon = Icons.Rounded.AccountBalanceWallet,
             ),
             BottomNavItem(
                 route = KasirRoutes.AKUN,
@@ -219,14 +231,15 @@ fun KasirRoot(
 
     val showBottomBar = currentRoute in setOf(
         KasirRoutes.DASHBOARD,
-        KasirRoutes.POS,
-        KasirRoutes.PESANAN,
+        KasirRoutes.RIWAYAT_KASIR,
         KasirRoutes.LAINNYA,
         KasirRoutes.AKUN,
     )
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
+    Box(modifier = modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (showBottomBar) {
@@ -241,8 +254,13 @@ fun KasirRoot(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding),
         ) {
+            val posVm: PosViewModel = viewModel(
+                factory = PosViewModel.factory(repository),
+            )
+
             NavHost(
                 navController = navController,
                 startDestination = KasirRoutes.DASHBOARD,
@@ -253,23 +271,22 @@ fun KasirRoot(
                     )
                     KasirDashboardScreen(
                         viewModel = vm,
-                        session = session,
-                        onOpenPos = { navigateToTopLevel(KasirRoutes.POS) },
-                        onOpenPesanan = { navigateToTopLevel(KasirRoutes.PESANAN) },
+                        posViewModel = posVm,
+                        onOpenPos = { navController.navigate(KasirRoutes.POS) },
+                        onOpenPesanan = { navController.navigate(KasirRoutes.PESANAN) },
                         onOpenHutang = { navController.navigate(KasirRoutes.HUTANG) },
                         onOpenSetoran = { navController.navigate(KasirRoutes.SETORAN) },
-                        onOpenTarikTunai = { navController.navigate(KasirRoutes.TARIK_TUNAI) },
                         onOpenSerahTerima = { navController.navigate(KasirRoutes.SERAH_TERIMA) },
-                        onOpenBuatSerahTerima = { navController.navigate(KasirRoutes.BUAT_SERAH_TERIMA) },
                         onOpenRiwayat = { navController.navigate(KasirRoutes.RIWAYAT) },
+                        onOpenHistoriShu = { navController.navigate(KasirRoutes.HISTORI_SHU) },
                     )
                 }
 
                 composable(KasirRoutes.POS) {
-                    val vm: PosViewModel = viewModel(
-                        factory = PosViewModel.factory(repository),
+                    PosScreen(
+                        viewModel = posVm,
+                        onBack = { navController.popBackStack() },
                     )
-                    PosScreen(viewModel = vm)
                 }
 
                 composable(KasirRoutes.PESANAN) {
@@ -279,9 +296,7 @@ fun KasirRoot(
                     PesananAnggotaScreen(
                         viewModel = vm,
                         orderRefreshTick = shellState.orderRefreshTick,
-                        onTriggerTestNotification = {
-                            shellViewModel.onEvent(KasirShellEvent.TriggerTestNotification)
-                        },
+                        onBack = { navController.popBackStack() },
                         onOrdersMutated = {
                             shellViewModel.onEvent(KasirShellEvent.PollNow)
                         },
@@ -289,13 +304,11 @@ fun KasirRoot(
                 }
 
                 composable(KasirRoutes.LAINNYA) {
-                    KasirLainnyaScreen(
-                        onOpenPembayaranHutang = { navController.navigate(KasirRoutes.HUTANG) },
-                        onOpenTarikTunai = { navController.navigate(KasirRoutes.TARIK_TUNAI) },
-                        onOpenSerahTerima = { navController.navigate(KasirRoutes.SERAH_TERIMA) },
-                        onOpenSetoran = { navController.navigate(KasirRoutes.SETORAN) },
-                        onOpenRiwayat = { navController.navigate(KasirRoutes.RIWAYAT) },
+                    val anggotaRepo = remember(container) { createAnggotaRepository(container) }
+                    val vm: KeuanganViewModel = viewModel(
+                        factory = KeuanganViewModel.factory(anggotaRepo),
                     )
+                    KeuanganScreen(viewModel = vm)
                 }
 
                 composable(KasirRoutes.AKUN) {
@@ -327,6 +340,13 @@ fun KasirRoot(
                         viewModel = vm,
                         onBack = { navController.popBackStack() },
                     )
+                }
+
+                composable(KasirRoutes.RIWAYAT_KASIR) {
+                    val vm: RiwayatKasirViewModel = viewModel(
+                        factory = RiwayatKasirViewModel.factory(repository),
+                    )
+                    RiwayatKasirScreen(viewModel = vm)
                 }
 
                 composable(KasirRoutes.SETORAN) {
@@ -373,7 +393,26 @@ fun KasirRoot(
                         },
                     )
                 }
+
+                composable(KasirRoutes.HISTORI_SHU) {
+                    val anggotaRepo = remember(container) { createAnggotaRepository(container) }
+                    val vm: HistoriShuViewModel = viewModel(
+                        factory = HistoriShuViewModel.factory(anggotaRepo),
+                    )
+                    HistoriShuScreen(
+                        viewModel = vm,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
             }
         }
+        }
+
+        KasirLiveBanner(
+            alert = shellState.activeLiveAlert,
+            onDismiss = { shellViewModel.onEvent(KasirShellEvent.DismissLiveAlert) },
+            onOpen = { shellViewModel.onEvent(KasirShellEvent.OpenFromLiveAlert) },
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
     }
 }

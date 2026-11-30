@@ -94,6 +94,8 @@ type DashboardKasirDTO struct {
 	TotalItemTerjualHariIni int                   `json:"total_item_terjual_hari_ini"`
 	TotalTransaksiDilayani  int                   `json:"total_transaksi_dilayani"`
 	SaldoKas                float64               `json:"saldo_kas"`
+	Shu                     float64               `json:"shu"`
+	ShuBulanIni             float64               `json:"shu_bulan_ini"`
 	PendingSerahTerima      int                   `json:"pending_serah_terima"`
 	PendingPesanan          int                   `json:"pending_pesanan"`
 	PendingHutang           int                   `json:"pending_hutang"`
@@ -381,9 +383,10 @@ type PembayaranHutangDTO struct {
 	PembayaranID int     `json:"pembayaran_id"`
 	AnggotaID    int     `json:"anggota_id"`
 	NamaAnggota  string  `json:"nama_anggota"`
-	Nominal      float64 `json:"nominal"`
-	Status       string  `json:"status"`
-	CreatedAt    *string `json:"created_at,omitempty"`
+	Nominal          float64 `json:"nominal"`
+	Status           string  `json:"status"`
+	MetodePembayaran string  `json:"metode_pembayaran"`
+	CreatedAt        *string `json:"created_at,omitempty"`
 	NamaKasir    *string `json:"nama_kasir,omitempty"`
 }
 
@@ -449,12 +452,22 @@ type LatestOrderDTO struct {
 	IsTest           bool    `json:"is_test"`
 }
 
+type LatestAlertDTO struct {
+	AlertType string  `json:"alert_type"`
+	RefID     int     `json:"ref_id"`
+	Title     string  `json:"title"`
+	Subtitle  string  `json:"subtitle"`
+	Amount    float64 `json:"amount"`
+	CreatedAt *string `json:"created_at,omitempty"`
+}
+
 type LatestPendingOrdersResponse struct {
 	Success         bool             `json:"success"`
 	IsActiveShift   bool             `json:"is_active_shift"`
 	PendingCount    int              `json:"pending_count"`
 	LatestOrder     *LatestOrderDTO  `json:"latest_order"`
 	Orders          []LatestOrderDTO `json:"orders"`
+	LatestAlerts    []LatestAlertDTO `json:"latest_alerts,omitempty"`
 	ServerTimestamp *float64         `json:"server_timestamp,omitempty"`
 }
 

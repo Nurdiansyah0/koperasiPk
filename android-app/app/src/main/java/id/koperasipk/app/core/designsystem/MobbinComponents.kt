@@ -379,11 +379,29 @@ data class QuickActionItem(
 fun QuickActionRow(
     actions: List<QuickActionItem>,
     modifier: Modifier = Modifier,
+    distributeEvenly: Boolean = true,
 ) {
     if (actions.isEmpty()) return
     val haptic = LocalHapticFeedback.current
 
-    if (actions.size <= 5) {
+    if (!distributeEvenly) {
+        Row(
+            modifier = modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.Start),
+        ) {
+            actions.forEach { item ->
+                QuickActionButton(
+                    item = item,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        item.onClick()
+                    },
+                    circleSize = 52.dp,
+                    modifier = Modifier.width(72.dp),
+                )
+            }
+        }
+    } else if (actions.size <= 5) {
         val isCompactRow = actions.size == 5
         Row(
             modifier = modifier.fillMaxWidth(),

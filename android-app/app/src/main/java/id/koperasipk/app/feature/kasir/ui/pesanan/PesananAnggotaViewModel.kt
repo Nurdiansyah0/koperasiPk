@@ -38,6 +38,7 @@ class PesananAnggotaViewModel(
             PesananAnggotaEvent.Refresh -> load(isRefresh = true, silent = false)
             PesananAnggotaEvent.SilentRefresh -> load(isRefresh = false, silent = true)
             is PesananAnggotaEvent.FilterSelected -> _uiState.update { it.copy(filter = event.filter) }
+            is PesananAnggotaEvent.SearchChanged -> _uiState.update { it.copy(searchQuery = event.query) }
             is PesananAnggotaEvent.SelectGroup -> _uiState.update {
                 it.copy(selectedAnggotaId = event.anggotaId, selectedOrderIds = emptySet())
             }

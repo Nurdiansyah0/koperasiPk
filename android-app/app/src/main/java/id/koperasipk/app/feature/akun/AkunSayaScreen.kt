@@ -86,12 +86,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.scale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import java.io.ByteArrayOutputStream
 import id.koperasipk.app.AppContainer
 import id.koperasipk.app.core.datastore.UserSession
-import id.koperasipk.app.core.designsystem.BadgeVariant
 import id.koperasipk.app.core.designsystem.BrandEmerald
 import id.koperasipk.app.core.designsystem.BrandEmeraldDark
 import id.koperasipk.app.core.designsystem.BrandNavy
@@ -103,6 +102,7 @@ import id.koperasipk.app.core.designsystem.LoadingState
 import id.koperasipk.app.core.designsystem.SectionHeader
 import id.koperasipk.app.core.designsystem.StatusBadge
 import id.koperasipk.app.core.designsystem.statusBadgeVariant
+import java.io.ByteArrayOutputStream
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -793,11 +793,9 @@ private fun encodeUriToBase64(context: android.content.Context, uri: Uri): Strin
             val maxDim = 256
             val scale = minOf(maxDim.toFloat() / original.width, maxDim.toFloat() / original.height, 1f)
             val scaled = if (scale < 1f) {
-                Bitmap.createScaledBitmap(
-                    original,
+                original.scale(
                     (original.width * scale).toInt().coerceAtLeast(1),
                     (original.height * scale).toInt().coerceAtLeast(1),
-                    true,
                 )
             } else {
                 original

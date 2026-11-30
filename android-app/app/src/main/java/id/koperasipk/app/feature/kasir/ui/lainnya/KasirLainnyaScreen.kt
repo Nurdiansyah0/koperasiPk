@@ -18,7 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.CreditCard
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LocalAtm
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Card
@@ -53,7 +52,6 @@ fun KasirLainnyaScreen(
     onOpenTarikTunai: () -> Unit,
     onOpenSerahTerima: () -> Unit,
     onOpenSetoran: () -> Unit,
-    onOpenRiwayat: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val layananItems = listOf(
@@ -88,21 +86,14 @@ fun KasirLainnyaScreen(
             icon = Icons.Rounded.AccountBalance,
             onClick = onOpenSetoran,
         ),
-        KasirMenuEntry(
-            id = "riwayat",
-            title = "Riwayat Transaksi POS",
-            subtitle = "Filter tanggal, metode bayar & rincian struk",
-            icon = Icons.Rounded.History,
-            onClick = onOpenRiwayat,
-        ),
     )
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
             KoperasiTopBar(
-                title = "Menu Lainnya",
-                subtitle = "Layanan & Operasional Kasir",
+                title = "Keuangan",
+                subtitle = "Layanan & pengelolaan kas kasir",
             )
         },
     ) { innerPadding ->
@@ -114,7 +105,7 @@ fun KasirLainnyaScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "header_layanan") {
-                SectionHeader(title = "Layanan Anggota")
+                SectionHeader(title = "Layanan Keuangan Anggota")
             }
             items(
                 items = layananItems,
@@ -123,7 +114,7 @@ fun KasirLainnyaScreen(
                 KasirMenuCard(entry = item)
             }
             item(key = "header_operasional") {
-                SectionHeader(title = "Operasional Toko")
+                SectionHeader(title = "Kas & Shift")
             }
             items(
                 items = operasionalItems,

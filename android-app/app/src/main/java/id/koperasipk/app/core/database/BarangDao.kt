@@ -12,6 +12,9 @@ interface BarangDao {
     @Upsert
     suspend fun upsertAll(items: List<CachedBarangEntity>)
 
+    @Query("SELECT * FROM cached_barang ORDER BY nama_barang ASC")
+    suspend fun getAll(): List<CachedBarangEntity>
+
     @Query(
         """
         SELECT * FROM cached_barang

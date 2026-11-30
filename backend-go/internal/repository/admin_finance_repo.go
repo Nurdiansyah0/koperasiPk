@@ -68,10 +68,16 @@ func (r *AdminRepo) ApproveSetoranKasir(setoranID, adminID int, action string) (
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	var exists int
-	err := r.db.GetContext(ctx, &exists, `SELECT COUNT(*) FROM setoran_kasir WHERE setoran_id = ?`, setoranID)
-	if err != nil || exists == 0 {
+	var currentStatus string
+	err := r.db.GetContext(ctx, &currentStatus, `SELECT status FROM setoran_kasir WHERE setoran_id = ?`, setoranID)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return false, "", nil
+		}
 		return false, "", err
+	}
+	if currentStatus != "pending" {
+		return true, "", errors.New("Setoran ini sudah diproses sebelumnya.")
 	}
 
 	status := "approved"
@@ -81,10 +87,16 @@ func (r *AdminRepo) ApproveSetoranKasir(setoranID, adminID int, action string) (
 		msg = "Setoran ditolak"
 	}
 
-	_, err = r.db.ExecContext(ctx, `
-		UPDATE setoran_kasir SET status = ?, approved_by = ? WHERE setoran_id = ?
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE setoran_kasir SET status = ?, approved_by = ? WHERE setoran_id = ? AND status = 'pending'
 	`, status, adminID, setoranID)
-	return true, msg, err
+	if err != nil {
+		return true, "", err
+	}
+	if affected, _ := res.RowsAffected(); affected == 0 {
+		return true, "", errors.New("Setoran ini sudah diproses sebelumnya.")
+	}
+	return true, msg, nil
 }
 
 // ─── SHU Management, Topup, Konversi, Distribusi ─────────────────────────────
@@ -229,6 +241,73 @@ func (r *AdminRepo) GetShuManagement() (*model.ShuManagementDataDTO, error) {
 		consentPct = roundTo(float64(stat.AnggotaConsentCount)/float64(stat.TotalAnggota)*100.0, 1)
 	}
 
+	type PendingTrxRow struct {
+		TransaksiID      int     `db:"transaksi_id"`
+		AnggotaID        int     `db:"anggota_id"`
+		NamaAnggota      string  `db:"nama_anggota"`
+		TotalHarga       float64 `db:"total_harga"`
+		TotalKeuntungan  float64 `db:"total_keuntungan"`
+		MetodePembayaran string  `db:"metode_pembayaran"`
+		CreatedAt        *string `db:"created_at"`
+		SaldoShu         float64 `db:"saldo_shu"`
+		Hutang           float64 `db:"hutang"`
+	}
+	var pRows []PendingTrxRow
+	_ = r.db.SelectContext(ctx, &pRows, `
+		SELECT t.transaksi_id, t.anggota_id,
+		       COALESCE(a.nama_lengkap, 'Anggota') as nama_anggota,
+		       COALESCE(t.total_harga, 0) as total_harga,
+		       COALESCE(t.total_keuntungan, 0) as total_keuntungan,
+		       LOWER(COALESCE(t.metode_pembayaran, 'cash')) as metode_pembayaran,
+		       t.created_at,
+		       COALESCE(a.shu, 0) as saldo_shu,
+		       COALESCE(a.hutang, 0) as hutang
+		FROM transaksi t
+		INNER JOIN anggota a ON a.anggota_id = t.anggota_id
+		WHERE t.status = 'pending'
+		  AND LOWER(COALESCE(t.metode_pembayaran, 'cash')) IN ('cash', 'tunai', 'qr', 'qris', 'transfer')
+		ORDER BY t.created_at DESC, t.transaksi_id DESC
+	`)
+
+	pendingList := make([]model.PendingShuReconciliationDTO, 0, len(pRows))
+	for _, p := range pRows {
+		type ItemRow struct {
+			Jumlah     int    `db:"jumlah"`
+			NamaBarang string `db:"nama_barang"`
+		}
+		var itemRows []ItemRow
+		_ = r.db.SelectContext(ctx, &itemRows, `
+			SELECT COALESCE(d.jumlah, 0) as jumlah, COALESCE(b.nama_barang, 'Barang') as nama_barang
+			FROM transaksi_detail d
+			LEFT JOIN barang b ON b.barang_id = d.barang_id
+			WHERE d.transaksi_id = ?
+		`, p.TransaksiID)
+
+		parts := make([]string, 0, len(itemRows))
+		for _, ir := range itemRows {
+			parts = append(parts, fmt.Sprintf("%dx %s", ir.Jumlah, ir.NamaBarang))
+		}
+		surplus := roundTo(math.Max(0.0, p.SaldoShu-p.Hutang), 2)
+		kekurangan := roundTo(math.Max(0.0, p.TotalHarga-surplus), 2)
+		canReconcile := p.TotalHarga > 0 && surplus >= p.TotalHarga
+
+		pendingList = append(pendingList, model.PendingShuReconciliationDTO{
+			TransaksiID:      p.TransaksiID,
+			AnggotaID:        p.AnggotaID,
+			NamaAnggota:      p.NamaAnggota,
+			TotalHarga:       p.TotalHarga,
+			TotalKeuntungan:  p.TotalKeuntungan,
+			MetodePembayaran: p.MetodePembayaran,
+			ItemsSummary:     strings.Join(parts, ", "),
+			CreatedAt:        formatISOString(p.CreatedAt),
+			SaldoShu:         p.SaldoShu,
+			Hutang:           p.Hutang,
+			SurplusShu:       surplus,
+			KekuranganShu:    kekurangan,
+			CanReconcile:     canReconcile,
+		})
+	}
+
 	return &model.ShuManagementDataDTO{
 		Summary: model.ShuManagementSummaryDTO{
 			TotalShu:            stat.TotalShu,
@@ -238,8 +317,9 @@ func (r *AdminRepo) GetShuManagement() (*model.ShuManagementDataDTO, error) {
 			AnggotaConsentCount: stat.AnggotaConsentCount,
 			ConsentPercentage:   consentPct,
 		},
-		Anggota:         anggotaList,
-		RiwayatKonversi: riwayat,
+		Anggota:             anggotaList,
+		RiwayatKonversi:     riwayat,
+		PendingReconcilable: pendingList,
 	}, nil
 }
 
@@ -344,7 +424,7 @@ func (r *AdminRepo) ProsesKonversiShu(adminID int, req *model.ProsesKonversiShuR
 
 	case "massal_ke_saldo", "massal":
 		persentase := 100.0
-		if req.Persentase != nil && *req.Persentase > 0 {
+		if req.Persentase != nil {
 			persentase = *req.Persentase
 		}
 		if persentase <= 0 || persentase > 100 {
@@ -390,6 +470,137 @@ func (r *AdminRepo) ProsesKonversiShu(adminID int, req *model.ProsesKonversiShuR
 			return "", err
 		}
 		return fmt.Sprintf("Distribusi massal berhasil! Rp %.0f dipindahkan ke saldo belanja %d anggota.", totalConverted, countMembers), nil
+
+	case "rekonsiliasi_pending":
+		if req.TransaksiID == nil || *req.TransaksiID <= 0 {
+			return "", errors.New("ID transaksi pending tidak valid.")
+		}
+		trxID := *req.TransaksiID
+
+		var trx struct {
+			TransaksiID      int     `db:"transaksi_id"`
+			AnggotaID        *int    `db:"anggota_id"`
+			TotalHarga       float64 `db:"total_harga"`
+			TotalKeuntungan  float64 `db:"total_keuntungan"`
+			MetodePembayaran string  `db:"metode_pembayaran"`
+			Status           string  `db:"status"`
+		}
+		if err := tx.GetContext(ctx, &trx, `
+			SELECT transaksi_id, anggota_id,
+			       COALESCE(total_harga, 0) as total_harga,
+			       COALESCE(total_keuntungan, 0) as total_keuntungan,
+			       LOWER(COALESCE(metode_pembayaran, 'cash')) as metode_pembayaran,
+			       COALESCE(status, '') as status
+			FROM transaksi
+			WHERE transaksi_id = ?
+		`, trxID); err != nil {
+			return "", errors.New("Transaksi tidak ditemukan.")
+		}
+		if trx.Status != "pending" {
+			return "", errors.New("Transaksi ini sudah tidak berstatus pending.")
+		}
+		if trx.AnggotaID == nil || *trx.AnggotaID <= 0 {
+			return "", errors.New("Transaksi tidak terhubung dengan data anggota.")
+		}
+
+		switch trx.MetodePembayaran {
+		case "cash", "tunai", "qr", "qris", "transfer":
+			// Eligible unpaid pending payment methods
+		default:
+			return "", fmt.Errorf("Metode pembayaran '%s' sudah dipotong di awal dan tidak dapat direkonsiliasi ulang dengan SHU.", trx.MetodePembayaran)
+		}
+
+		if trx.TotalHarga <= 0 {
+			return "", errors.New("Nominal transaksi tidak valid untuk rekonsiliasi.")
+		}
+
+		var a struct {
+			NamaLengkap string  `db:"nama_lengkap"`
+			Shu         float64 `db:"shu"`
+			Hutang      float64 `db:"hutang"`
+		}
+		if err := tx.GetContext(ctx, &a, `
+			SELECT COALESCE(nama_lengkap, '') as nama_lengkap,
+			       COALESCE(shu, 0) as shu,
+			       COALESCE(hutang, 0) as hutang
+			FROM anggota WHERE anggota_id = ?
+		`, *trx.AnggotaID); err != nil {
+			return "", errors.New("Data anggota tidak ditemukan.")
+		}
+
+		surplusShu := roundTo(math.Max(0.0, a.Shu-a.Hutang), 2)
+		if surplusShu < trx.TotalHarga {
+			return "", fmt.Errorf(
+				"Surplus SHU di atas kolateral hutang tidak mencukupi (Surplus bebas: Rp %.0f, Tagihan: Rp %.0f, Kolateral hutang terkunci: Rp %.0f).",
+				surplusShu, trx.TotalHarga, a.Hutang,
+			)
+		}
+
+		// Step 1: Deduct from surplus SHU while strictly preserving anggota.hutang untouched (shu_akhir >= hutang).
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE anggota
+			SET shu = shu - ?, updated_at = CURRENT_TIMESTAMP
+			WHERE anggota_id = ?
+		`, trx.TotalHarga, *trx.AnggotaID); err != nil {
+			return "", err
+		}
+
+		// Step 2: Settle pending transaction as 'ewallet' (funded by converted SHU) so cashier cash drawer & bank QR/Transfer stay exact.
+		resUpd, err := tx.ExecContext(ctx, `
+			UPDATE transaksi
+			SET status = 'selesai', metode_pembayaran = 'ewallet', kasir_id = COALESCE(kasir_id, ?)
+			WHERE transaksi_id = ? AND status = 'pending'
+		`, adminID, trxID)
+		if err != nil {
+			return "", err
+		}
+		if rowsAff, _ := resUpd.RowsAffected(); rowsAff == 0 {
+			return "", errors.New("Transaksi sudah diproses oleh sesi lain.")
+		}
+
+		// Step 3: Now that transaction is 'selesai', distribute its earned SHU (60% Anggota, 10% Pengurus, 30% Cadangan).
+		nowStr := nowWIBString()
+		tahun := fmt.Sprintf("%d", nowWIB().Year())
+		if trx.TotalKeuntungan > 0 {
+			shu60 := roundTo(trx.TotalKeuntungan*0.60, 2)
+			shu10 := roundTo(trx.TotalKeuntungan*0.10, 2)
+			shu30 := roundTo(trx.TotalKeuntungan*0.30, 2)
+
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE anggota SET shu = shu + ?, updated_at = CURRENT_TIMESTAMP WHERE anggota_id = ?
+			`, shu60, *trx.AnggotaID); err != nil {
+				return "", err
+			}
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO shu_distribusi (anggota_id, tahun, shu_60_percent, shu_10_percent, shu_30_percent, created_at)
+				VALUES (?, ?, ?, ?, ?, ?)
+			`, *trx.AnggotaID, tahun, shu60, shu10, shu30, nowStr); err != nil {
+				return "", err
+			}
+		}
+
+		// Step 4: Record audit trail in konversi_shu.
+		ket := fmt.Sprintf(
+			"Rekonsiliasi Transaksi Pending #%d (awal: %s) via Surplus SHU — Kolateral Hutang Terjaga",
+			trxID, strings.ToUpper(trx.MetodePembayaran),
+		)
+		if req.Keterangan != nil && strings.TrimSpace(*req.Keterangan) != "" {
+			ket = strings.TrimSpace(*req.Keterangan)
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO konversi_shu (anggota_id, admin_id, nominal, tipe_konversi, keterangan, created_at, updated_at)
+			VALUES (?, ?, ?, 'rekonsiliasi_pending', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+		`, *trx.AnggotaID, adminID, trx.TotalHarga, ket); err != nil {
+			return "", err
+		}
+
+		if err := tx.Commit(); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf(
+			"Transaksi #%d (%s) berhasil direkonsiliasi sebesar Rp %.0f menggunakan Surplus SHU tanpa mengurangi kolateral hutang.",
+			trxID, a.NamaLengkap, trx.TotalHarga,
+		), nil
 
 	default:
 		return "", errors.New("Mode konversi tidak valid.")
@@ -966,6 +1177,7 @@ func (r *AdminRepo) GetLaporanTarikTunai() (*model.LaporanTarikTunaiResponse, er
 		LEFT JOIN anggota a ON a.anggota_id = t.anggota_id
 		LEFT JOIN users u ON u.user_id = t.kasir_id
 		LEFT JOIN transaksi trx ON trx.transaksi_id = t.transaksi_id
+		WHERE t.status IN ('completed', 'approved')
 		ORDER BY t.created_at DESC, t.tarik_id DESC
 	`); err != nil {
 		return nil, err
@@ -1023,7 +1235,7 @@ func (r *AdminRepo) GetLaporanTransaksi(req *model.LaporanTransaksiRequest) (*mo
 	}
 
 	var startDateTime, endDateTime *string
-	whereParts := []string{"t.status != 'batal'", "t.status != 'ditolak'"}
+	whereParts := []string{"t.status = 'selesai'"}
 	var args []interface{}
 
 	if req.TanggalAwal != nil && strings.TrimSpace(*req.TanggalAwal) != "" {
@@ -1085,25 +1297,27 @@ func (r *AdminRepo) GetLaporanTransaksi(req *model.LaporanTransaksiRequest) (*mo
 		TotalTransaksi  int     `db:"total_transaksi"`
 		TotalPendapatan float64 `db:"total_pendapatan"`
 		TotalKeuntungan float64 `db:"total_keuntungan"`
-		TotalCash       float64 `db:"total_cash"`
-		TotalEwallet    float64 `db:"total_ewallet"`
-		TotalHutang     float64 `db:"total_hutang"`
-		TotalQr         float64 `db:"total_qr"`
-		TotalTransfer   float64 `db:"total_transfer"`
-		OmsetAnggota    float64 `db:"omset_anggota"`
-		OmsetUmum       float64 `db:"omset_umum"`
-		LabaAnggota     float64 `db:"laba_anggota"`
-		LabaUmum        float64 `db:"laba_umum"`
+		TotalCash             float64 `db:"total_cash"`
+		TotalEwallet          float64 `db:"total_ewallet"`
+		TotalHutang           float64 `db:"total_hutang"`
+		TotalQr               float64 `db:"total_qr"`
+		TotalTransfer         float64 `db:"total_transfer"`
+		TotalPotongTarikTunai float64 `db:"total_potong_tarik_tunai"`
+		OmsetAnggota          float64 `db:"omset_anggota"`
+		OmsetUmum             float64 `db:"omset_umum"`
+		LabaAnggota           float64 `db:"laba_anggota"`
+		LabaUmum              float64 `db:"laba_umum"`
 	}
 	if err := r.db.GetContext(ctx, &sumAgg, `
 		SELECT COUNT(*) as total_transaksi,
 		       COALESCE(SUM(t.total_harga), 0) as total_pendapatan,
 		       COALESCE(SUM(t.total_keuntungan), 0) as total_keuntungan,
-		       COALESCE(SUM(CASE WHEN t.metode_pembayaran = 'cash' THEN t.total_harga ELSE 0 END), 0) as total_cash,
+		       COALESCE(SUM(CASE WHEN t.metode_pembayaran IN ('cash', 'tunai') THEN t.total_harga ELSE 0 END), 0) as total_cash,
 		       COALESCE(SUM(CASE WHEN t.metode_pembayaran = 'ewallet' THEN t.total_harga ELSE 0 END), 0) as total_ewallet,
 		       COALESCE(SUM(CASE WHEN t.metode_pembayaran = 'hutang' THEN t.total_harga ELSE 0 END), 0) as total_hutang,
 		       COALESCE(SUM(CASE WHEN t.metode_pembayaran = 'qr' THEN t.total_harga ELSE 0 END), 0) as total_qr,
 		       COALESCE(SUM(CASE WHEN t.metode_pembayaran = 'transfer' THEN t.total_harga ELSE 0 END), 0) as total_transfer,
+		       COALESCE(SUM(CASE WHEN t.metode_pembayaran = 'potong_tarik_tunai' THEN t.total_harga ELSE 0 END), 0) as total_potong_tarik_tunai,
 		       COALESCE(SUM(CASE WHEN t.anggota_id IS NOT NULL THEN t.total_harga ELSE 0 END), 0) as omset_anggota,
 		       COALESCE(SUM(CASE WHEN t.anggota_id IS NULL THEN t.total_harga ELSE 0 END), 0) as omset_umum,
 		       COALESCE(SUM(CASE WHEN t.anggota_id IS NOT NULL THEN t.total_keuntungan ELSE 0 END), 0) as laba_anggota,
@@ -1115,7 +1329,7 @@ func (r *AdminRepo) GetLaporanTransaksi(req *model.LaporanTransaksiRequest) (*mo
 	totalTransaksi := sumAgg.TotalTransaksi
 	totalPendapatan := sumAgg.TotalPendapatan
 	totalKeuntungan := sumAgg.TotalKeuntungan
-	totalHpp := math.Max(0, totalPendapatan-totalKeuntungan)
+	totalHpp := totalPendapatan - totalKeuntungan
 	avgTransaksi := 0.0
 	if totalTransaksi > 0 {
 		avgTransaksi = roundTo(totalPendapatan/float64(totalTransaksi), 2)
@@ -1432,21 +1646,15 @@ func (r *AdminRepo) GetLaporanTransaksi(req *model.LaporanTransaksiRequest) (*mo
 	daftarKasir, _ := r.GetDataKasir()
 
 	// 7. Beban Operasional (OPEX)
-	opexRes, _ := r.GetPengeluaran(
-		func() string {
-			if req.TanggalAwal != nil {
-				return *req.TanggalAwal
-			}
-			return ""
-		}(),
-		func() string {
-			if req.TanggalAkhir != nil {
-				return *req.TanggalAkhir
-			}
-			return ""
-		}(),
-		"",
-	)
+	opexStart := ""
+	if d := formatDateOnly(req.TanggalAwal); d != nil {
+		opexStart = *d
+	}
+	opexEnd := ""
+	if d := formatDateOnly(req.TanggalAkhir); d != nil {
+		opexEnd = *d
+	}
+	opexRes, _ := r.GetPengeluaran(opexStart, opexEnd, "")
 	totalBebanOperasional := 0.0
 	daftarPengeluaran := []model.PengeluaranDTO{}
 	if opexRes != nil {
@@ -1455,25 +1663,35 @@ func (r *AdminRepo) GetLaporanTransaksi(req *model.LaporanTransaksiRequest) (*mo
 	}
 
 	totalLabaKotor := totalKeuntungan
-	totalLabaBersih := math.Max(0, totalLabaKotor-totalBebanOperasional)
+	totalLabaBersih := totalLabaKotor - totalBebanOperasional
 
-	proporsiOpexAnggota := 0.0
-	if totalLabaKotor > 0 {
-		proporsiOpexAnggota = (sumAgg.LabaAnggota / totalLabaKotor) * totalBebanOperasional
+	var shuAnggota60, shuPengurus10, shuCadangan30 float64
+	if totalLabaBersih <= 0 {
+		shuAnggota60 = 0
+		shuPengurus10 = 0
+		shuCadangan30 = roundTo(totalLabaBersih, 2)
+	} else {
+		shareAnggota := 0.0
+		if totalLabaKotor > 0 && sumAgg.LabaAnggota > 0 {
+			shareAnggota = math.Min(1.0, math.Max(0.0, sumAgg.LabaAnggota/totalLabaKotor))
+		}
+		proporsiOpexAnggota := shareAnggota * totalBebanOperasional
+		netLabaAnggota := math.Max(0, math.Min(totalLabaBersih, sumAgg.LabaAnggota-proporsiOpexAnggota))
+		shuAnggota60 = roundTo(0.60*netLabaAnggota, 2)
+		shuPengurus10 = roundTo(0.10*netLabaAnggota, 2)
+		shuCadangan30 = roundTo(totalLabaBersih-shuAnggota60-shuPengurus10, 2)
 	}
-	netLabaAnggota := math.Max(0, sumAgg.LabaAnggota-proporsiOpexAnggota)
-	shuAnggota60 := roundTo(0.60*netLabaAnggota, 2)
-	shuPengurus10 := roundTo(0.10*netLabaAnggota, 2)
-	shuCadangan30 := roundTo(totalLabaBersih-shuAnggota60-shuPengurus10, 2)
 
 	// 8. Rekap Anggota & Hak SHU
 	type AnggotaBase struct {
 		AnggotaID   int     `db:"anggota_id"`
 		NamaLengkap *string `db:"nama_lengkap"`
 		Hutang      float64 `db:"hutang"`
+		Saldo       float64 `db:"saldo"`
+		Shu         float64 `db:"shu"`
 	}
 	var allAnggota []AnggotaBase
-	_ = r.db.SelectContext(ctx, &allAnggota, `SELECT anggota_id, nama_lengkap, COALESCE(hutang, 0) as hutang FROM anggota ORDER BY nama_lengkap ASC`)
+	_ = r.db.SelectContext(ctx, &allAnggota, `SELECT anggota_id, nama_lengkap, COALESCE(hutang, 0) as hutang, COALESCE(saldo, 0) as saldo, COALESCE(shu, 0) as shu FROM anggota ORDER BY nama_lengkap ASC`)
 
 	type AnggotaTxAgg struct {
 		AnggotaID        int     `db:"anggota_id"`
@@ -1498,6 +1716,13 @@ func (r *AdminRepo) GetLaporanTransaksi(req *model.LaporanTransaksiRequest) (*mo
 		aTxMap[r.AnggotaID] = r
 	}
 
+	positiveMarginSum := 0.0
+	for _, a := range allAnggota {
+		if m := aTxMap[a.AnggotaID].TotalMargin; m > 0 {
+			positiveMarginSum += m
+		}
+	}
+
 	rekapAnggota := make([]model.RekapAnggotaShuDTO, 0, len(allAnggota))
 	jumlahAnggotaAktif := 0
 	for _, a := range allAnggota {
@@ -1510,8 +1735,8 @@ func (r *AdminRepo) GetLaporanTransaksi(req *model.LaporanTransaksiRequest) (*mo
 			rasioBelanja = tx.TotalBelanja / sumAgg.OmsetAnggota
 		}
 		rasioMargin := 0.0
-		if sumAgg.LabaAnggota > 0 && tx.TotalMargin > 0 {
-			rasioMargin = tx.TotalMargin / sumAgg.LabaAnggota
+		if positiveMarginSum > 0 && tx.TotalMargin > 0 {
+			rasioMargin = tx.TotalMargin / positiveMarginSum
 		}
 		nama := fmt.Sprintf("Anggota #%d", a.AnggotaID)
 		if a.NamaLengkap != nil && strings.TrimSpace(*a.NamaLengkap) != "" {
@@ -1581,7 +1806,7 @@ func (r *AdminRepo) GetLaporanTransaksi(req *model.LaporanTransaksiRequest) (*mo
 		       COALESCE(SUM(td.subtotal - COALESCE(td.keuntungan, 0)), 0) as historical_hpp
 		FROM transaksi_detail td
 		JOIN transaksi t ON t.transaksi_id = td.transaksi_id
-		JOIN barang b ON b.barang_id = td.barang_id
+		LEFT JOIN barang b ON b.barang_id = td.barang_id
 		LEFT JOIN anggota a ON a.anggota_id = t.anggota_id
 		LEFT JOIN users u ON u.user_id = t.kasir_id
 		WHERE `+whereSQL+`
@@ -1600,23 +1825,54 @@ func (r *AdminRepo) GetLaporanTransaksi(req *model.LaporanTransaksiRequest) (*mo
 		})
 	}
 
-	// 11. Analisis Kesehatan Keuangan Koperasi
+	// 11. Real Cash Inflows / Outflows & Analisis Kesehatan Keuangan Koperasi
+	repayWhere := []string{"status = 'approved'", "metode_pembayaran IN ('cash', 'tunai', 'transfer', 'qr')"}
+	var repayArgs []interface{}
+	if startDateTime != nil {
+		repayWhere = append(repayWhere, "created_at >= ?")
+		repayArgs = append(repayArgs, *startDateTime)
+	}
+	if endDateTime != nil {
+		repayWhere = append(repayWhere, "created_at <= ?")
+		repayArgs = append(repayArgs, *endDateTime)
+	}
+	var pelunasanHutangMasuk float64
+	_ = r.db.GetContext(ctx, &pelunasanHutangMasuk, `SELECT COALESCE(SUM(nominal), 0) FROM pembayaran_hutang WHERE `+strings.Join(repayWhere, " AND "), repayArgs...)
+
+	tarikWhere := []string{"status IN ('completed', 'approved')"}
+	var tarikArgs []interface{}
+	if startDateTime != nil {
+		tarikWhere = append(tarikWhere, "COALESCE(approved_at, created_at) >= ?")
+		tarikArgs = append(tarikArgs, *startDateTime)
+	}
+	if endDateTime != nil {
+		tarikWhere = append(tarikWhere, "COALESCE(approved_at, created_at) <= ?")
+		tarikArgs = append(tarikArgs, *endDateTime)
+	}
+	var tarikTunaiKeluar float64
+	_ = r.db.GetContext(ctx, &tarikTunaiKeluar, `SELECT COALESCE(SUM(nominal), 0) FROM tarik_tunai WHERE `+strings.Join(tarikWhere, " AND "), tarikArgs...)
+
 	totalSeluruhAnggota := len(allAnggota)
 	rasioPartisipasi := 0.0
 	if totalSeluruhAnggota > 0 {
 		rasioPartisipasi = roundTo(float64(jumlahAnggotaAktif)/float64(totalSeluruhAnggota)*100, 1)
 	}
-	kasLikuidMasuk := sumAgg.TotalCash + sumAgg.TotalEwallet + sumAgg.TotalQr + sumAgg.TotalTransfer
+
+	// Real cash inflow excludes ewallet & potong_tarik_tunai (liability settlements) and includes approved debt repayments.
+	kasPenjualanRiil := sumAgg.TotalCash + sumAgg.TotalQr + sumAgg.TotalTransfer
+	kasLikuidMasuk := kasPenjualanRiil + pelunasanHutangMasuk
 	totalPiutang := sumAgg.TotalHutang
 
 	rasioPiutang := 0.0
 	if totalPendapatan > 0 {
 		rasioPiutang = roundTo((totalPiutang/totalPendapatan)*100, 1)
 	}
-	pembagiKas := totalBebanOperasional + totalPiutang
-	cashCoverageRatio := 100.0
+	pembagiKas := totalPembelianInventory + totalBebanOperasional + tarikTunaiKeluar
+	cashCoverageRatio := 0.0
 	if pembagiKas > 0 {
 		cashCoverageRatio = roundTo((kasLikuidMasuk/pembagiKas)*100, 1)
+	} else if kasLikuidMasuk > 0 {
+		cashCoverageRatio = 100.0
 	}
 	gpm := 0.0
 	npm := 0.0
@@ -1627,105 +1883,176 @@ func (r *AdminRepo) GetLaporanTransaksi(req *model.LaporanTransaksiRequest) (*mo
 	oer := 0.0
 	if totalLabaKotor > 0 {
 		oer = roundTo((totalBebanOperasional/totalLabaKotor)*100, 1)
+	} else if totalBebanOperasional > 0 {
+		oer = 100.0
 	}
 
-	skorLikuiditas := 10
-	if cashCoverageRatio >= 100 {
-		skorLikuiditas = 30
-	} else if cashCoverageRatio >= 50 {
-		skorLikuiditas = 20
-	}
+	totalSkor := 0
+	statusKesehatan := "BELUM ADA DATA"
+	badgeColor := "gray"
+	kesimpulan := "Belum ada transaksi selesai maupun beban tercatat pada periode yang dipilih."
 
-	skorPiutang := 5
-	if rasioPiutang <= 15 {
-		skorPiutang = 25
-	} else if rasioPiutang <= 35 {
-		skorPiutang = 18
-	} else if rasioPiutang <= 50 {
-		skorPiutang = 10
-	}
+	if totalPendapatan > 0 || totalBebanOperasional > 0 {
+		skorLikuiditas := 10
+		if cashCoverageRatio >= 100 {
+			skorLikuiditas = 30
+		} else if cashCoverageRatio >= 50 {
+			skorLikuiditas = 20
+		}
 
-	skorProfitabilitas := 0
-	if npm >= 10 {
-		skorProfitabilitas = 25
-	} else if npm >= 5 {
-		skorProfitabilitas = 18
-	} else if npm > 0 {
-		skorProfitabilitas = 12
-	}
+		skorPiutang := 5
+		if totalPendapatan == 0 {
+			skorPiutang = 5
+		} else if rasioPiutang <= 15 {
+			skorPiutang = 25
+		} else if rasioPiutang <= 35 {
+			skorPiutang = 18
+		} else if rasioPiutang <= 50 {
+			skorPiutang = 10
+		}
 
-	skorEfisiensi := 5
-	if oer <= 35 {
-		skorEfisiensi = 20
-	} else if oer <= 60 {
-		skorEfisiensi = 15
-	} else if oer <= 85 {
-		skorEfisiensi = 10
-	}
+		skorProfitabilitas := 0
+		if npm >= 10 {
+			skorProfitabilitas = 25
+		} else if npm >= 5 {
+			skorProfitabilitas = 18
+		} else if npm > 0 {
+			skorProfitabilitas = 12
+		}
 
-	totalSkor := skorLikuiditas + skorPiutang + skorProfitabilitas + skorEfisiensi
-	statusKesehatan := "KRITIS / DALAM PENGAWASAN (GRADE D)"
-	badgeColor := "red"
-	kesimpulan := "Arus kas terganggu signifikan. Diperlukan tindakan darurat pembatasan kasbon belanja dan penagihan piutang anggota."
-	if totalSkor >= 80 {
-		statusKesehatan = "SEHAT (GRADE A)"
-		badgeColor = "green"
-		kesimpulan = "Perputaran kas, margin kotor, dan kolektibilitas sangat prima. Koperasi mandiri dan kuat menopang pasokan kebutuhan unit kerja PKP-PK."
-	} else if totalSkor >= 60 {
-		statusKesehatan = "CUKUP SEHAT (GRADE B)"
-		badgeColor = "blue"
-		kesimpulan = "Kondisi operasional stabil dan menghasilkan laba, namun perlu penertiban batas kasbon piutang belanja anggota."
-	} else if totalSkor >= 40 {
-		statusKesehatan = "KURANG SEHAT (GRADE C)"
-		badgeColor = "yellow"
-		kesimpulan = "Terjadi tekanan likuiditas. Modal kulakan terhambat oleh besarnya akumulasi piutang belanja yang belum dilunasi."
+		skorEfisiensi := 5
+		if totalLabaKotor <= 0 && totalBebanOperasional > 0 {
+			skorEfisiensi = 5
+		} else if oer <= 35 {
+			skorEfisiensi = 20
+		} else if oer <= 60 {
+			skorEfisiensi = 15
+		} else if oer <= 85 {
+			skorEfisiensi = 10
+		}
+
+		totalSkor = skorLikuiditas + skorPiutang + skorProfitabilitas + skorEfisiensi
+		if totalLabaBersih < 0 && totalSkor >= 60 {
+			totalSkor = 55
+		}
+
+		statusKesehatan = "KRITIS / DALAM PENGAWASAN (GRADE D)"
+		badgeColor = "red"
+		kesimpulan = "Arus kas atau profitabilitas terganggu signifikan. Perlu evaluasi beban operasional, pembatasan kasbon, dan penagihan piutang anggota."
+		if totalSkor >= 80 && totalLabaBersih > 0 {
+			statusKesehatan = "SEHAT (GRADE A)"
+			badgeColor = "green"
+			kesimpulan = "Perputaran kas, margin usaha, dan kolektibilitas sangat prima. Koperasi mandiri dan kuat menopang operasional."
+		} else if totalSkor >= 60 && totalLabaBersih >= 0 {
+			statusKesehatan = "CUKUP SEHAT (GRADE B)"
+			badgeColor = "blue"
+			kesimpulan = "Kondisi operasional stabil dan menghasilkan laba, namun tetap perlu menjaga efisiensi beban dan batas kasbon anggota."
+		} else if totalSkor >= 40 {
+			statusKesehatan = "KURANG SEHAT (GRADE C)"
+			badgeColor = "yellow"
+			if totalLabaBersih < 0 {
+				kesimpulan = "Usaha mengalami defisit/rugi bersih pada periode ini. Perlu evaluasi margin penjualan dan pengendalian beban operasional."
+			} else {
+				kesimpulan = "Terjadi tekanan likuiditas. Modal kulakan terhambat oleh besarnya akumulasi piutang atau arus kas keluar."
+			}
+		}
 	}
 
 	analisisKesehatan := &model.AnalisisKesehatanDTO{
-		TotalAnggotaTerdaftar:   totalSeluruhAnggota,
-		JumlahAnggotaAktif:      jumlahAnggotaAktif,
-		RasioPartisipasiPersen:  rasioPartisipasi,
-		KasLikuidMasuk:          kasLikuidMasuk,
-		TotalPiutangBerjalan:    totalPiutang,
-		RasioPiutangOmsetPersen: rasioPiutang,
-		CashCoverageRatioPersen: cashCoverageRatio,
-		GrossProfitMarginPersen: gpm,
-		NetProfitMarginPersen:   npm,
+		TotalAnggotaTerdaftar:    totalSeluruhAnggota,
+		JumlahAnggotaAktif:       jumlahAnggotaAktif,
+		RasioPartisipasiPersen:   rasioPartisipasi,
+		KasLikuidMasuk:           kasLikuidMasuk,
+		TotalPiutangBerjalan:     totalPiutang,
+		RasioPiutangOmsetPersen:  rasioPiutang,
+		CashCoverageRatioPersen:  cashCoverageRatio,
+		GrossProfitMarginPersen:  gpm,
+		NetProfitMarginPersen:    npm,
 		OperatingExpenseRatioPct: oer,
-		SkorKesehatan:           totalSkor,
-		StatusKesehatan:         statusKesehatan,
-		BadgeColor:              badgeColor,
-		KesimpulanEvaluasi:      kesimpulan,
+		SkorKesehatan:            totalSkor,
+		StatusKesehatan:          statusKesehatan,
+		BadgeColor:               badgeColor,
+		KesimpulanEvaluasi:       kesimpulan,
 	}
 
-	netCashFlow := kasLikuidMasuk - totalPembelianInventory - totalBebanOperasional + historicalCashAdjustment
+	netCashFlow := kasLikuidMasuk - totalPembelianInventory - totalBebanOperasional - tarikTunaiKeluar + historicalCashAdjustment
+
+	// 12. Posisi Likuiditas Koperasi (Per-Anggota Collateral Offset & Tanpa Double-Count Pending Hutang)
+	totalSaldoAnggota := 0.0
+	totalShuAnggota := 0.0
+	totalPiutangBeredar := 0.0
+	jaminanPerAnggota := 0.0
+	for _, a := range allAnggota {
+		totalSaldoAnggota += a.Saldo
+		totalShuAnggota += a.Shu
+		totalPiutangBeredar += a.Hutang
+		if a.Hutang > 0 {
+			hakAnggota := math.Max(0, a.Saldo+a.Shu)
+			jaminanPerAnggota += math.Min(a.Hutang, hakAnggota)
+		}
+	}
+	piutangTanpaJaminan := math.Max(0, totalPiutangBeredar-jaminanPerAnggota)
+
+	var pendingTrx struct {
+		PendingCount   int     `db:"pending_count"`
+		PendingNominal float64 `db:"pending_nominal"`
+	}
+	_ = r.db.GetContext(ctx, &pendingTrx, `
+		SELECT COUNT(*) as pending_count,
+		       COALESCE(SUM(total_harga), 0) as pending_nominal
+		FROM transaksi
+		WHERE status = 'pending'
+	`)
+
+	// totalPiutangBeredar already includes pending hutang orders (anggota_repo:1218), so do NOT add pendingTrx.PendingNominal again.
+	// Ratio measures net exposure against real inventory + per-member collateral offset (not aggregate liabilities).
+	penopangRasio := inventoryValue + jaminanPerAnggota
+	rasioEksposurPiutang := 0.0
+	if totalPiutangBeredar > 0 {
+		if penopangRasio > 0 {
+			rasioEksposurPiutang = roundTo((totalPiutangBeredar/penopangRasio)*100.0, 2)
+		} else {
+			rasioEksposurPiutang = 100.0
+		}
+	}
 
 	return &model.LaporanTransaksiResponse{
 		Success: true,
 		Summary: &model.LaporanSummaryDTO{
-			TotalTransaksi:           totalTransaksi,
-			TotalPendapatan:          totalPendapatan,
-			TotalKeuntungan:          totalKeuntungan,
-			TotalLabaKotor:           totalLabaKotor,
-			TotalHpp:                 totalHpp,
-			TotalBebanOperasional:    totalBebanOperasional,
-			TotalLabaBersih:          totalLabaBersih,
-			TotalPembelianInventory:  totalPembelianInventory,
-			HistoricalCashAdjustment: historicalCashAdjustment,
-			EstimatedInventoryValue:  inventoryValue,
-			NetCashFlow:              netCashFlow,
-			ShuAnggota60:             shuAnggota60,
-			ShuCadangan30:            shuCadangan30,
-			ShuPengurus10:            shuPengurus10,
-			TotalHutang:              sumAgg.TotalHutang,
-			TotalCash:                sumAgg.TotalCash,
-			TotalEwallet:             sumAgg.TotalEwallet,
-			TotalQr:                  sumAgg.TotalQr,
-			TotalTransfer:            sumAgg.TotalTransfer,
-			OmsetAnggota:             sumAgg.OmsetAnggota,
-			OmsetUmum:                sumAgg.OmsetUmum,
-			AvgTransaksi:             avgTransaksi,
-			AnalisisKesehatan:        analisisKesehatan,
+			TotalTransaksi:             totalTransaksi,
+			TotalPendapatan:            totalPendapatan,
+			TotalKeuntungan:            totalKeuntungan,
+			TotalLabaKotor:             totalLabaKotor,
+			TotalHpp:                   totalHpp,
+			TotalBebanOperasional:      totalBebanOperasional,
+			TotalLabaBersih:            totalLabaBersih,
+			TotalPembelianInventory:    totalPembelianInventory,
+			HistoricalCashAdjustment:   historicalCashAdjustment,
+			EstimatedInventoryValue:    inventoryValue,
+			NetCashFlow:                netCashFlow,
+			ShuAnggota60:               shuAnggota60,
+			ShuCadangan30:              shuCadangan30,
+			ShuPengurus10:              shuPengurus10,
+			TotalHutang:                sumAgg.TotalHutang,
+			TotalCash:                  sumAgg.TotalCash,
+			TotalEwallet:               sumAgg.TotalEwallet,
+			TotalQr:                    sumAgg.TotalQr,
+			TotalTransfer:              sumAgg.TotalTransfer,
+			TotalPotongTarikTunai:      sumAgg.TotalPotongTarikTunai,
+			PelunasanHutangMasuk:       pelunasanHutangMasuk,
+			TarikTunaiKeluar:           tarikTunaiKeluar,
+			OmsetAnggota:               sumAgg.OmsetAnggota,
+			OmsetUmum:                  sumAgg.OmsetUmum,
+			AvgTransaksi:               avgTransaksi,
+			TotalSaldoAnggota:          totalSaldoAnggota,
+			TotalShuAnggota:            totalShuAnggota,
+			TotalPiutangBeredar:        totalPiutangBeredar,
+			JaminanPerAnggota:          roundTo(jaminanPerAnggota, 2),
+			PiutangTanpaJaminan:        roundTo(piutangTanpaJaminan, 2),
+			TransaksiPendingCount:      pendingTrx.PendingCount,
+			TransaksiPendingNominal:    pendingTrx.PendingNominal,
+			RasioEksposurPiutangPersen: rasioEksposurPiutang,
+			AnalisisKesehatan:          analisisKesehatan,
 		},
 		Data:                   data,
 		RekapAnggota:           rekapAnggota,

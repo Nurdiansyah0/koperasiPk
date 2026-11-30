@@ -11,6 +11,7 @@ import id.koperasipk.app.core.network.LoginRequest
 import id.koperasipk.app.core.network.LoginResponse
 import id.koperasipk.app.core.network.MeResponse
 import id.koperasipk.app.core.network.ResetPasswordRequest
+import id.koperasipk.app.core.network.UpdateContactRequest
 import id.koperasipk.app.core.network.UserDto
 import id.koperasipk.app.feature.auth.AuthRepository
 import id.koperasipk.app.testing.ApiTestFactory
@@ -120,5 +121,8 @@ class AkunSayaViewModelTest {
 
         override suspend fun resetPassword(request: ResetPasswordRequest): BasicResponse =
             BasicResponse(success = true)
+
+        override suspend fun updateContact(request: UpdateContactRequest): MeResponse =
+            MeResponse(success = true)
     }
 }

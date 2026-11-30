@@ -25,6 +25,7 @@ enum class PaymentFilter(val label: String) {
 data class RiwayatTransaksiUiState(
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
+    val isLoadingMore: Boolean = false,
     val errorMessage: String? = null,
     val items: List<RiwayatTransaksiDto> = emptyList(),
     val currentPage: Int = 1,
@@ -39,6 +40,13 @@ data class RiwayatTransaksiUiState(
     val expandedIds: Set<Int> = emptySet(),
     val selectedReceipt: RiwayatTransaksiDto? = null,
 ) {
+    val canLoadMore: Boolean
+        get() = currentPage < lastPage && !isLoading && !isLoadingMore
+
+    val activeFilterCount: Int
+        get() = (if (datePreset != DateFilterPreset.SEMUA) 1 else 0) +
+            (if (paymentFilter != PaymentFilter.SEMUA) 1 else 0)
+
     val filteredItems: List<RiwayatTransaksiDto>
         get() {
             val q = searchQuery.trim().lowercase()
@@ -46,9 +54,9 @@ data class RiwayatTransaksiUiState(
                 val met = t.metodePembayaran.lowercase()
                 val methodMatches = when (paymentFilter) {
                     PaymentFilter.SEMUA -> true
-                    PaymentFilter.TUNAI -> met == "cash" || met == "tunai"
+                    PaymentFilter.TUNAI -> met == "cash" || met == "tunai" || met == "potong_tarik_tunai"
                     PaymentFilter.SALDO -> met == "ewallet" || met == "saldo"
-                    PaymentFilter.QRIS -> met == "qr"
+                    PaymentFilter.QRIS -> met == "qr" || met == "qris"
                     PaymentFilter.TRANSFER -> met == "transfer"
                     PaymentFilter.HUTANG -> met == "hutang"
                 }
@@ -64,15 +72,31 @@ data class RiwayatTransaksiUiState(
         }
 
     val totalOmsetFiltered: Double
-        get() = filteredItems.sumOf { it.resolvedTotal }
+        get() = filteredItems
+            .filterNot { it.status.equals("batal", ignoreCase = true) }
+            .sumOf { it.resolvedTotal }
+
+    val totalTunaiFiltered: Double
+        get() = filteredItems
+            .filterNot { it.status.equals("batal", ignoreCase = true) }
+            .sumOf { t ->
+                val met = t.metodePembayaran.lowercase()
+                if (met == "cash" || met == "tunai" || met == "potong_tarik_tunai") t.resolvedTotal else 0.0
+            }
+
+    val totalNonTunaiFiltered: Double
+        get() = (totalOmsetFiltered - totalTunaiFiltered).coerceAtLeast(0.0)
 }
 
 sealed interface RiwayatTransaksiEvent {
     data object Refresh : RiwayatTransaksiEvent
+    data object LoadNextPage : RiwayatTransaksiEvent
     data class DatePresetSelected(val preset: DateFilterPreset) : RiwayatTransaksiEvent
+    data class CustomDateRangeSelected(val awal: String, val akhir: String) : RiwayatTransaksiEvent
     data class TanggalAwalChanged(val value: String) : RiwayatTransaksiEvent
     data class TanggalAkhirChanged(val value: String) : RiwayatTransaksiEvent
     data object ApplyCustomDate : RiwayatTransaksiEvent
+    data object ResetFilters : RiwayatTransaksiEvent
     data class PaymentFilterSelected(val filter: PaymentFilter) : RiwayatTransaksiEvent
     data class SearchChanged(val query: String) : RiwayatTransaksiEvent
     data class ToggleExpand(val transaksiId: Int) : RiwayatTransaksiEvent

@@ -49,6 +49,7 @@ data class BarangFormState(
     val isEditing: Boolean = false,
     val barangId: Int = 0,
     val namaBarang: String = "",
+    val gambar: String? = null,
     val hargaModalDigits: String = "",
     val hargaJualDigits: String = "",
     val stokToko: String = "",
@@ -115,6 +116,12 @@ data class AdminBarangUiState(
 
     val nearExpiryCount: Int
         get() = allItems.count { it.isAnyNearExpiry }
+
+    val expiryRiskCount: Int
+        get() = allItems.count { it.isAnyExpired || it.isAnyNearExpiry }
+
+    val totalModalStok: Double
+        get() = allItems.sumOf { it.stok * it.hargaModal }
 
     val deficitItems: List<AdminBarangDto>
         get() = allItems.filter { it.isTokoUnderPkm }
@@ -344,6 +351,7 @@ class AdminBarangViewModel(
                 isEditing = true,
                 barangId = item.barangId,
                 namaBarang = item.namaBarang,
+                gambar = item.gambar,
                 hargaModalDigits = item.hargaModal.toLong().takeIf { it > 0L }?.toString().orEmpty(),
                 hargaJualDigits = item.hargaJual.toLong().takeIf { it > 0L }?.toString().orEmpty(),
                 stokToko = item.effectiveStokToko.toString(),
@@ -378,6 +386,7 @@ class AdminBarangViewModel(
                         UpdateBarangRequest(
                             barangId = form.barangId,
                             namaBarang = nama,
+                            gambar = form.gambar,
                             pkm = form.pkm.toIntOrNull()?.coerceAtLeast(1) ?: 1,
                             hargaModal = modal,
                             hargaJual = jual,
@@ -389,6 +398,7 @@ class AdminBarangViewModel(
                     repository.tambahBarang(
                         TambahBarangRequest(
                             namaBarang = nama,
+                            gambar = form.gambar?.takeIf { it.isNotBlank() },
                             stokToko = form.stokToko.toIntOrNull() ?: 0,
                             stokGudang = form.stokGudang.toIntOrNull() ?: 0,
                             pkm = form.pkm.toIntOrNull()?.coerceAtLeast(1) ?: 4,

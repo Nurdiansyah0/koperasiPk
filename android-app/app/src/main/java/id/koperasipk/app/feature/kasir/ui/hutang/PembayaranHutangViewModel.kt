@@ -36,7 +36,16 @@ class PembayaranHutangViewModel(
             PembayaranHutangEvent.Load -> load(isRefresh = false)
             PembayaranHutangEvent.Refresh -> load(isRefresh = true)
             is PembayaranHutangEvent.TabSelected -> _uiState.update { it.copy(activeTab = event.tab) }
+            is PembayaranHutangEvent.HistoryFilterSelected -> _uiState.update { it.copy(historyFilter = event.filter) }
             is PembayaranHutangEvent.SearchChanged -> _uiState.update { it.copy(searchQuery = event.query) }
+            is PembayaranHutangEvent.RequestApprove -> _uiState.update {
+                it.copy(confirmApproveTarget = PendingApproveTarget(event.item, event.metodePembayaran))
+            }
+            PembayaranHutangEvent.DismissApproveDialog -> _uiState.update { it.copy(confirmApproveTarget = null) }
+            PembayaranHutangEvent.ConfirmApprove -> {
+                val target = _uiState.value.confirmApproveTarget ?: return
+                submitDecision(target.item.pembayaranId, "approve", target.metodePembayaran)
+            }
             is PembayaranHutangEvent.Approve -> submitDecision(event.pembayaranId, "approve", event.metodePembayaran)
             is PembayaranHutangEvent.RequestReject -> _uiState.update { it.copy(confirmRejectItem = event.item) }
             PembayaranHutangEvent.DismissRejectDialog -> _uiState.update { it.copy(confirmRejectItem = null) }
@@ -89,7 +98,7 @@ class PembayaranHutangViewModel(
     private fun submitDecision(pembayaranId: Int, action: String, metodePembayaran: String) {
         if (actionJob?.isActive == true) return
         actionJob = viewModelScope.launch {
-            _uiState.update { it.copy(processingId = pembayaranId, confirmRejectItem = null) }
+            _uiState.update { it.copy(processingId = pembayaranId, confirmApproveTarget = null, confirmRejectItem = null) }
             when (val res = repository.approvePembayaranHutang(pembayaranId, action, metodePembayaran)) {
                 is ApiResult.Success -> {
                     _uiState.update { it.copy(processingId = null) }

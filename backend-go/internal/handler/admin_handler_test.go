@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -306,8 +307,10 @@ func TestAdminInventoryOpnamePkmEndpoints(t *testing.T) {
 	}
 
 	// Tambah + Update + Restock + BulkRestock + Mutasi + AutoRefill + WriteOff + Opname POST
+	sampleImg := "data:image/jpeg;base64,/9j/4AAQSkZJRg=="
 	if w := doReq(t, r, "POST", "/admin/tambah-barang", map[string]any{
 		"nama_barang": "Kopi Sachet",
+		"gambar":      sampleImg,
 		"stok_toko":   5,
 		"stok_gudang": 15,
 		"pkm":         5,
@@ -316,10 +319,15 @@ func TestAdminInventoryOpnamePkmEndpoints(t *testing.T) {
 	}); w.Code != 200 {
 		t.Fatalf("tambah-barang failed: %d %s", w.Code, w.Body.String())
 	}
+	wList := doReq(t, r, "GET", "/admin/barang", nil)
+	if wList.Code != 200 || !strings.Contains(wList.Body.String(), sampleImg) {
+		t.Fatalf("expected gambar in /admin/barang response, got %d %s", wList.Code, wList.Body.String())
+	}
 
 	if w := doReq(t, r, "POST", "/admin/update-barang", map[string]any{
 		"barang_id":   1,
 		"nama_barang": "Aqua 600ml Baru",
+		"gambar":      sampleImg,
 		"pkm":         8,
 	}); w.Code != 200 {
 		t.Fatalf("update-barang failed: %d %s", w.Code, w.Body.String())
@@ -398,7 +406,7 @@ func TestAdminInventoryOpnamePkmEndpoints(t *testing.T) {
 }
 
 func TestAdminFinanceAndReportsEndpoints(t *testing.T) {
-	r, _ := setupAdminTestRouter(t)
+	r, db := setupAdminTestRouter(t)
 
 	// Setoran Kasir
 	if w := doReq(t, r, "GET", "/admin/setoran-kasir", nil); w.Code != 200 {
@@ -434,6 +442,46 @@ func TestAdminFinanceAndReportsEndpoints(t *testing.T) {
 		t.Fatalf("konversi-shu massal failed: %d %s", w.Code, w.Body.String())
 	}
 
+	// Pending SHU reconciliation: Budi currently has hutang=10000, shu=40000 -> surplus=30000.
+	// 1) Too large pending transaction (35000 > 30000 surplus) MUST be rejected to protect collateral.
+	_, _ = db.Exec(`
+		INSERT INTO transaksi (transaksi_id, anggota_id, kasir_id, total_harga, total_keuntungan, metode_pembayaran, status, created_at)
+		VALUES
+			(10, 3, NULL, 35000, 5000, 'qr', 'pending', '2026-11-22 09:00:00'),
+			(11, 3, NULL, 20000, 5000, 'qr', 'pending', '2026-11-22 09:05:00')
+	`)
+	if w := doReq(t, r, "POST", "/admin/konversi-shu", map[string]any{
+		"mode":         "rekonsiliasi_pending",
+		"transaksi_id": 10,
+	}); w.Code != 400 {
+		t.Fatalf("expected 400 when surplus SHU < total_harga, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// 2) Eligible pending transaction (20000 <= 30000 surplus) succeeds, keeps hutang=10000 untouched,
+	//    sets status='selesai' & metode='ewallet', and credits 60% of 5000 (=3000) SHU -> final SHU = 40000 - 20000 + 3000 = 23000 >= hutang(10000).
+	if w := doReq(t, r, "POST", "/admin/konversi-shu", map[string]any{
+		"mode":         "rekonsiliasi_pending",
+		"transaksi_id": 11,
+	}); w.Code != 200 {
+		t.Fatalf("rekonsiliasi_pending failed: %d %s", w.Code, w.Body.String())
+	}
+	var budiCheck struct {
+		Hutang float64 `db:"hutang"`
+		Shu    float64 `db:"shu"`
+	}
+	_ = db.Get(&budiCheck, `SELECT hutang, shu FROM anggota WHERE anggota_id = 3`)
+	if budiCheck.Hutang != 10000 || budiCheck.Shu != 23000 {
+		t.Fatalf("unexpected Budi collateral/SHU after reconciliation: %+v", budiCheck)
+	}
+	var trx11 struct {
+		Status string `db:"status"`
+		Metode string `db:"metode_pembayaran"`
+	}
+	_ = db.Get(&trx11, `SELECT status, metode_pembayaran FROM transaksi WHERE transaksi_id = 11`)
+	if trx11.Status != "selesai" || trx11.Metode != "ewallet" {
+		t.Fatalf("expected trx 11 selesai via ewallet, got %+v", trx11)
+	}
+
 	w := doReq(t, r, "GET", "/admin/shu-management", nil)
 	if w.Code != 200 {
 		t.Fatalf("shu-management failed: %d %s", w.Code, w.Body.String())
@@ -443,6 +491,9 @@ func TestAdminFinanceAndReportsEndpoints(t *testing.T) {
 	dataObj := shuRes["data"].(map[string]any)
 	if len(dataObj["riwayat_konversi"].([]any)) == 0 {
 		t.Fatalf("expected non-empty riwayat_konversi")
+	}
+	if len(dataObj["pending_reconcilable"].([]any)) != 1 {
+		t.Fatalf("expected 1 remaining pending_reconcilable (trx 10), got %v", dataObj["pending_reconcilable"])
 	}
 
 	if w := doReq(t, r, "GET", "/admin/shu-distribusi?tahun=2026&limit=10", nil); w.Code != 200 {

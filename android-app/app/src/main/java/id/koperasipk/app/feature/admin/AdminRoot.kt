@@ -5,10 +5,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -84,6 +84,8 @@ fun AdminRoot(
         NetworkAdminRepository(
             api = container.createService<AdminApi>(),
             json = container.json,
+            barangDao = container.database.barangDao(),
+            anggotaDao = container.database.anggotaDao(),
         )
     }
 
@@ -105,14 +107,9 @@ fun AdminRoot(
                 icon = Icons.Rounded.People,
             ),
             BottomNavItem(
-                route = AdminRoutes.LAPORAN,
-                label = "Laporan",
-                icon = Icons.Rounded.Assessment,
-            ),
-            BottomNavItem(
                 route = AdminRoutes.LAINNYA,
-                label = "Lainnya",
-                icon = Icons.Rounded.Apps,
+                label = "Profile",
+                icon = Icons.Rounded.Person,
             ),
         )
     }
@@ -122,7 +119,6 @@ fun AdminRoot(
             AdminRoutes.DASHBOARD,
             AdminRoutes.BARANG,
             AdminRoutes.ANGGOTA,
-            AdminRoutes.LAPORAN,
             AdminRoutes.LAINNYA,
         )
     }
@@ -158,10 +154,8 @@ fun AdminRoot(
                 AdminDashboardScreen(
                     viewModel = vm,
                     onNavigateBarang = { switchBottomTab(navController, AdminRoutes.BARANG) },
-                    onNavigateAnggota = { switchBottomTab(navController, AdminRoutes.ANGGOTA) },
-                    onNavigateLaporan = { switchBottomTab(navController, AdminRoutes.LAPORAN) },
+                    onNavigateLaporan = { navigateSingle(navController, AdminRoutes.LAPORAN) },
                     onNavigateSetoran = { navigateSingle(navController, AdminRoutes.SETORAN) },
-                    onNavigatePkm = { navigateSingle(navController, AdminRoutes.PKM) },
                     onNavigateShu = { navigateSingle(navController, AdminRoutes.SHU) },
                     onNavigateSelisih = { navigateSingle(navController, AdminRoutes.SELISIH) },
                 )
@@ -188,19 +182,17 @@ fun AdminRoot(
                 val vm: AdminLaporanViewModel = viewModel(
                     factory = AdminLaporanViewModel.factory(repository),
                 )
-                AdminLaporanScreen(viewModel = vm)
+                AdminLaporanScreen(
+                    viewModel = vm,
+                    onBack = { navController.popBackStack() },
+                )
             }
 
             composable(AdminRoutes.LAINNYA) {
                 AdminLainnyaScreen(
                     session = session,
-                    onNavigateShu = { navigateSingle(navController, AdminRoutes.SHU) },
-                    onNavigatePkm = { navigateSingle(navController, AdminRoutes.PKM) },
                     onNavigateOpname = { navigateSingle(navController, AdminRoutes.OPNAME) },
                     onNavigateJabatan = { navigateSingle(navController, AdminRoutes.JABATAN) },
-                    onNavigateSetoran = { navigateSingle(navController, AdminRoutes.SETORAN) },
-                    onNavigateTarikTunai = { navigateSingle(navController, AdminRoutes.TARIK_TUNAI) },
-                    onNavigateSelisih = { navigateSingle(navController, AdminRoutes.SELISIH) },
                     onNavigateApiIntegration = { navigateSingle(navController, AdminRoutes.API_KEYS) },
                     onNavigateAkun = { navigateSingle(navController, AdminRoutes.AKUN) },
                     onLogout = onLogout,

@@ -1,0 +1,104 @@
+name: Release — Build & Upload APK
+
+on:
+  push:
+    tags:
+      - "v*.*.*"   # contoh: v1.2.0, v2.0.0-beta
+
+  # Bisa build APK manual tanpa tag
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: "Build type"
+        required: true
+        default: "debug"
+        type: choice
+        options:
+          - debug
+          - release
+
+jobs:
+  build-apk:
+    name: "📦 Build Android APK"
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android-app
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: "temurin"
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Run unit tests
+        run: ./gradlew testDevDebugUnitTest --no-daemon
+
+      # ── Debug APK (selalu dibuild, untuk testing internal) ──
+      - name: Build Debug APK
+        run: ./gradlew assembleDevDebug --no-daemon
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: koperasi-pk-debug-${{ github.ref_name || github.sha }}
+          path: android-app/app/build/outputs/apk/dev/debug/*.apk
+          retention-days: 30
+
+      # ── Release APK (hanya saat ada tag v*) ──
+      - name: Setup keystore
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > app/koperasi-release.keystore
+        continue-on-error: true  # skip jika keystore belum dikonfigurasi
+
+      - name: Build Release APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          if [ -f app/koperasi-release.keystore ]; then
+            ./gradlew assembleProdRelease \
+              -Pandroid.injected.signing.store.file="$(pwd)/app/koperasi-release.keystore" \
+              -Pandroid.injected.signing.store.password="${{ secrets.KEYSTORE_PASSWORD }}" \
+              -Pandroid.injected.signing.key.alias="${{ secrets.KEY_ALIAS }}" \
+              -Pandroid.injected.signing.key.password="${{ secrets.KEY_PASSWORD }}" \
+              --no-daemon
+          else
+            echo "⚠️  Keystore tidak ditemukan, build Release unsigned..."
+            ./gradlew assembleProdRelease --no-daemon
+          fi
+        env:
+          SENTRY_DSN_ANDROID: ${{ secrets.SENTRY_DSN_ANDROID }}
+
+      # ── GitHub Release (hanya saat tag v*) ──
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Koperasi PK Batam ${{ github.ref_name }}"
+          body: |
+            ## 📱 Koperasi PK Batam ${{ github.ref_name }}
+
+            ### Download
+            - **APK Debug** — untuk testing internal, langsung bisa install
+            - **APK Release** — untuk distribusi ke kasir & admin
+
+            ### Cara Install
+            1. Download file APK di bawah
+            2. Aktifkan "Install dari sumber tidak dikenal" di Android
+            3. Buka file APK dan ikuti instruksi
+
+            ### Changelog
+            Lihat commit history untuk detail perubahan.
+          draft: false
+          prerelease: ${{ contains(github.ref_name, 'beta') || contains(github.ref_name, 'rc') }}
+          files: |
+            android-app/app/build/outputs/apk/dev/debug/*.apk
+            android-app/app/build/outputs/apk/prod/release/*.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

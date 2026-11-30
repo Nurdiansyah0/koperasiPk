@@ -9,6 +9,8 @@ import id.koperasipk.app.core.datastore.TokenStore
 import id.koperasipk.app.core.network.KoperasiApi
 import id.koperasipk.app.core.network.NetworkModule
 import id.koperasipk.app.feature.auth.AuthRepository
+import io.sentry.Sentry
+import io.sentry.android.core.SentryAndroid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -48,6 +50,23 @@ class KoperasiApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+
+        // ── Sentry: crash & error tracking ─────────────────────────────────
+        // DSN dibaca dari BuildConfig (di-inject via local.properties / CI secret)
+        // Jika DSN kosong → Sentry otomatis dinonaktifkan, tidak ada efek
+        val sentryDsn = BuildConfig.SENTRY_DSN
+        if (sentryDsn.isNotBlank()) {
+            SentryAndroid.init(this) { options ->
+                options.dsn = sentryDsn
+                options.environment = if (BuildConfig.DEBUG) "development" else "production"
+                options.release = "koperasi-pk@${BuildConfig.VERSION_NAME}"
+                // Capture 10% request untuk performance tracing (cukup untuk free tier)
+                options.tracesSampleRate = if (BuildConfig.DEBUG) 0.0 else 0.1
+                // Jangan kirim data sensitif (saldo, password, token) ke Sentry
+                options.isSendDefaultPii = false
+            }
+        }
+        // ───────────────────────────────────────────────────────────────────
 
         if (BuildConfig.DEBUG) {
             StrictMode.setThreadPolicy(

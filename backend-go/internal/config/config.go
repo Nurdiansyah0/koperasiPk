@@ -13,6 +13,8 @@ import (
 type Config struct {
 	AppPort        string
 	AppEnv         string
+	AppVersion     string
+	SentryDSN      string
 	DBDriver       string // "sqlite" or "mysql"
 	DBPath         string // path to sqlite file
 	DBHost         string
@@ -44,6 +46,8 @@ func Load() *Config {
 	return &Config{
 		AppPort:        getEnv("APP_PORT", "8081"),
 		AppEnv:         appEnv,
+		AppVersion:     getEnv("APP_VERSION", "dev"),
+		SentryDSN:      getEnv("SENTRY_DSN", ""),
 		DBDriver:       getEnv("DB_DRIVER", "sqlite"),
 		DBPath:         getEnv("DB_PATH", "../backend-laravel/database/database.sqlite"),
 		DBHost:         getEnv("DB_HOST", "127.0.0.1"),

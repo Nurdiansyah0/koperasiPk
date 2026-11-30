@@ -7,6 +7,7 @@ type AdminAnggotaDTO struct {
 	UserID      int     `json:"user_id"`
 	NamaLengkap *string `json:"nama_lengkap,omitempty"`
 	Username    string  `json:"username"`
+	Role        string  `json:"role"`
 	Saldo       float64 `json:"saldo"`
 	Hutang      float64 `json:"hutang"`
 	Shu         float64 `json:"shu"`
