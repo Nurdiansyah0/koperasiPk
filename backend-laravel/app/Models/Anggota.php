@@ -28,6 +28,8 @@ class Anggota extends Model
         'user_id',
         'nama_lengkap',
         'email',
+        'no_whatsapp',
+        'foto_profil',
         'saldo',
         'simpanan_pokok',
         'simpanan_wajib',

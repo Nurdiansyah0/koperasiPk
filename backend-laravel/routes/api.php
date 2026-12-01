@@ -5,6 +5,7 @@ use App\Http\Controllers\AnggotaController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ExternalApiController;
 use App\Http\Controllers\KasirController;
+use App\Http\Controllers\QrisController;
 use Illuminate\Support\Facades\Route;
 
 // Public routes with rate limiting
@@ -22,9 +23,19 @@ Route::post('/reset-password', [AuthController::class, 'resetPasswordWithChallen
 Route::middleware('auth:sanctum')->group(function () {
     // Auth Profile
     Route::get('/me', [AuthController::class, 'me']);
+    Route::post('/me/update-contact', [AuthController::class, 'updateContact']);
+    Route::post('/update-profile', [AnggotaController::class, 'updateProfile']);
     Route::post('/logout', [AuthController::class, 'logout']);
     // Ganti password akun sendiri (semua role: admin, kasir, anggota)
     Route::post('/change-password', [AnggotaController::class, 'changePassword'])->middleware('throttle:10,1');
+
+    // QRIS Payment Module
+    Route::prefix('qris')->group(function () {
+        Route::post('/create', [QrisController::class, 'create']);
+        Route::get('/pending', [QrisController::class, 'listPending']);
+        Route::post('/confirm', [QrisController::class, 'confirm']);
+        Route::post('/cancel/{id}', [QrisController::class, 'cancel']);
+    });
 
     // Anggota Module
     Route::prefix('anggota')->group(function () {
@@ -42,6 +53,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/ajukan-tarik-tunai', [AnggotaController::class, 'ajukanTarikTunai']);
         Route::get('/riwayat-tarik-tunai', [AnggotaController::class, 'getRiwayatTarikTunai']);
         Route::get('/histori-shu', [AnggotaController::class, 'getHistoriShu']);
+        Route::get('/kesehatan-keuangan', [AnggotaController::class, 'getKesehatanKeuangan']);
     });
 
     // Kasir Module

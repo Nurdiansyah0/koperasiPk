@@ -252,4 +252,62 @@ class AnggotaCompleteTest extends TestCase
             ]);
         $response2->assertStatus(400);
     }
+
+    public function test_update_contact_and_photo()
+    {
+        $response = $this->withHeader('Authorization', "Bearer {$this->token}")
+            ->postJson('/laravel/api/me/update-contact', [
+                'email' => 'baru@koperasipk.id',
+                'no_whatsapp' => '081234567890',
+                'foto_profil' => 'data:image/png;base64,iVBORw0KGgo=',
+            ]);
+
+        $response->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('user.email', 'baru@koperasipk.id')
+            ->assertJsonPath('user.no_whatsapp', '081234567890')
+            ->assertJsonPath('user.foto_profil', 'data:image/png;base64,iVBORw0KGgo=');
+    }
+
+    public function test_kesehatan_keuangan_and_qris()
+    {
+        $keuangan = $this->withHeader('Authorization', "Bearer {$this->token}")
+            ->getJson('/laravel/api/anggota/kesehatan-keuangan');
+
+        $keuangan->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonStructure([
+                'success',
+                'data' => [
+                    'skor',
+                    'predikat',
+                    'rasio_non_hutang_persen',
+                    'utilisasi_limit_persen',
+                    'rekomendasi',
+                    'metode_breakdown',
+                    'monthly_stats',
+                ],
+            ]);
+
+        $qrisCreate = $this->withHeader('Authorization', "Bearer {$this->token}")
+            ->postJson('/laravel/api/qris/create', [
+                'nominal_pokok' => 25000,
+                'catatan' => 'Belanja koperasi',
+            ]);
+        $qrisCreate->assertStatus(200)
+            ->assertJsonPath('success', true);
+
+        $qrisId = $qrisCreate->json('data.id');
+        $this->assertGreaterThan(0, $qrisId);
+
+        $qrisPending = $this->withHeader('Authorization', "Bearer {$this->token}")
+            ->getJson('/laravel/api/qris/pending');
+        $qrisPending->assertStatus(200)
+            ->assertJsonPath('success', true);
+
+        $qrisCancel = $this->withHeader('Authorization', "Bearer {$this->token}")
+            ->postJson("/laravel/api/qris/cancel/{$qrisId}");
+        $qrisCancel->assertStatus(200)
+            ->assertJsonPath('success', true);
+    }
 }

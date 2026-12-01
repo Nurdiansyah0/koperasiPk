@@ -40,6 +40,9 @@ class AuthController extends Controller
         if ($user->anggota) {
             $userData['anggota_id'] = $user->anggota->anggota_id;
             $userData['nama_lengkap'] = $user->anggota->nama_lengkap;
+            $userData['email'] = $user->anggota->email;
+            $userData['no_whatsapp'] = $user->anggota->no_whatsapp;
+            $userData['foto_profil'] = $user->anggota->foto_profil;
             $userData['saldo'] = (float) $user->anggota->saldo;
             $userData['hutang'] = (float) $user->anggota->hutang;
             $userData['shu'] = (float) $user->anggota->shu;
@@ -61,6 +64,9 @@ class AuthController extends Controller
         if ($user->anggota) {
             $userData['anggota_id'] = $user->anggota->anggota_id;
             $userData['nama_lengkap'] = $user->anggota->nama_lengkap;
+            $userData['email'] = $user->anggota->email;
+            $userData['no_whatsapp'] = $user->anggota->no_whatsapp;
+            $userData['foto_profil'] = $user->anggota->foto_profil;
             $userData['saldo'] = (float) $user->anggota->saldo;
             $userData['hutang'] = (float) $user->anggota->hutang;
             $userData['shu'] = (float) $user->anggota->shu;
@@ -69,6 +75,54 @@ class AuthController extends Controller
 
         return response()->json([
             'success' => true,
+            'user' => $userData,
+        ]);
+    }
+
+    public function updateContact(Request $request)
+    {
+        $user = $request->user()->load(['anggota', 'jabatanAktif']);
+        $anggota = $user->anggota;
+
+        if (! $anggota) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Profil anggota tidak ditemukan',
+            ], 400);
+        }
+
+        $cleanEmail = trim((string) $request->input('email', ''));
+        if ($cleanEmail !== '' && (! str_contains($cleanEmail, '@') || ! str_contains($cleanEmail, '.'))) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Format email tidak valid',
+            ], 400);
+        }
+
+        $cleanWa = trim((string) $request->input('no_whatsapp', ''));
+
+        $anggota->email = $cleanEmail !== '' ? $cleanEmail : null;
+        $anggota->no_whatsapp = $cleanWa !== '' ? $cleanWa : null;
+        if ($request->has('foto_profil') && $request->input('foto_profil') !== null) {
+            $anggota->foto_profil = (string) $request->input('foto_profil');
+        }
+        $anggota->save();
+
+        $user->load(['anggota', 'jabatanAktif']);
+        $userData = $user->toArray();
+        $userData['anggota_id'] = $anggota->anggota_id;
+        $userData['nama_lengkap'] = $anggota->nama_lengkap;
+        $userData['email'] = $anggota->email;
+        $userData['no_whatsapp'] = $anggota->no_whatsapp;
+        $userData['foto_profil'] = $anggota->foto_profil;
+        $userData['saldo'] = (float) $anggota->saldo;
+        $userData['hutang'] = (float) $anggota->hutang;
+        $userData['shu'] = (float) $anggota->shu;
+        $userData['persetujuan_shu_master_at'] = $anggota->persetujuan_shu_master_at;
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Data profil berhasil diperbarui',
             'user' => $userData,
         ]);
     }

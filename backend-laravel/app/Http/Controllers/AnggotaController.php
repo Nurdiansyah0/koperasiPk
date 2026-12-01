@@ -53,6 +53,7 @@ class AnggotaController extends Controller
             'user' => [
                 'anggota_id' => $anggota->anggota_id,
                 'user_id' => $user->user_id,
+                'username' => $user->username,
                 'nama_lengkap' => $anggota->nama_lengkap,
                 'saldo' => (float) $anggota->saldo,
                 'hutang' => (float) $anggota->hutang,
@@ -950,6 +951,202 @@ class AnggotaController extends Controller
                 'bulan_berjalan' => $bulanBerjalan,
                 'monthly_stats' => $monthlyStats,
                 'items' => $items,
+            ],
+        ]);
+    }
+
+    public function getKesehatanKeuangan(Request $request)
+    {
+        $anggotaId = $this->getAnggotaId($request);
+        $anggota = $request->user()->anggota;
+
+        // 1. Metode pembayaran breakdown (completed transactions)
+        $methodRows = Transaksi::where('anggota_id', $anggotaId)
+            ->where('status', 'selesai')
+            ->selectRaw("LOWER(COALESCE(metode_pembayaran, 'cash')) as metode_pembayaran, COUNT(*) as cnt, COALESCE(SUM(total_harga), 0) as total")
+            ->groupBy(DB::raw("LOWER(COALESCE(metode_pembayaran, 'cash'))"))
+            ->orderByDesc('cnt')
+            ->get();
+
+        $totalCompletedCnt = 0;
+        $nonHutangCnt = 0;
+        foreach ($methodRows as $m) {
+            $cnt = (int) $m->cnt;
+            $totalCompletedCnt += $cnt;
+            if ($m->metode_pembayaran !== 'hutang') {
+                $nonHutangCnt += $cnt;
+            }
+        }
+
+        $rasioNonHutang = $totalCompletedCnt > 0
+            ? round(($nonHutangCnt / $totalCompletedCnt) * 100, 1)
+            : 100.0;
+
+        $methodLabels = [
+            'cash' => 'Tunai',
+            'ewallet' => 'Saldo',
+            'qr' => 'QRIS',
+            'transfer' => 'Transfer',
+            'hutang' => 'Hutang',
+        ];
+
+        $breakdown = [];
+        foreach ($methodRows as $m) {
+            $metode = (string) $m->metode_pembayaran;
+            $cnt = (int) $m->cnt;
+            $pct = $totalCompletedCnt > 0 ? round(($cnt / $totalCompletedCnt) * 100, 1) : 0.0;
+            $breakdown[] = [
+                'metode' => $metode,
+                'label' => $methodLabels[$metode] ?? strtoupper($metode),
+                'jumlah_transaksi' => $cnt,
+                'total_nominal' => (float) $m->total,
+                'persentase' => $pct,
+            ];
+        }
+
+        // 2. Pending transactions
+        $pendingCnt = (int) Transaksi::where('anggota_id', $anggotaId)
+            ->where('status', 'pending')
+            ->count();
+        $pendingNominal = (float) Transaksi::where('anggota_id', $anggotaId)
+            ->where('status', 'pending')
+            ->sum('total_harga');
+
+        // 3. Average interval (days) between approved pembayaran_hutang
+        $payDates = PembayaranHutang::where('anggota_id', $anggotaId)
+            ->where('status', 'approved')
+            ->orderBy(DB::raw('COALESCE(approved_at, created_at)'), 'asc')
+            ->get(['approved_at', 'created_at'])
+            ->map(function ($row) {
+                $dt = $row->approved_at ?? $row->created_at;
+                return $dt ? Carbon::parse($dt) : null;
+            })
+            ->filter()
+            ->values();
+
+        $avgIntervalDays = 0.0;
+        if ($payDates->count() >= 2) {
+            $totalDays = 0.0;
+            for ($i = 1; $i < $payDates->count(); $i++) {
+                $diff = $payDates[$i - 1]->diffInSeconds($payDates[$i], false) / 86400.0;
+                if ($diff < 0) {
+                    $diff = 0.0;
+                }
+                $totalDays += $diff;
+            }
+            $avgIntervalDays = round($totalDays / ($payDates->count() - 1), 1);
+        }
+
+        // 4. Limit utilization
+        $limitHutang = (float) $anggota->limit_hutang;
+        $hutang = (float) $anggota->hutang;
+        $utilisasi = $limitHutang > 0 ? round(($hutang / $limitHutang) * 100, 1) : 0.0;
+
+        // 5. Monthly belanja vs bayar hutang (last 6 months)
+        $now = Carbon::now();
+        $shortBulan = [
+            1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr',
+            5 => 'Mei', 6 => 'Jun', 7 => 'Jul', 8 => 'Agu',
+            9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des',
+        ];
+        $monthlyStats = [];
+        for ($i = 5; $i >= 0; $i--) {
+            $target = $now->copy()->subMonthsNoOverflow($i);
+            $mStart = $target->copy()->startOfMonth();
+            $mEnd = $target->copy()->endOfMonth();
+
+            $mBelanja = (float) Transaksi::where('anggota_id', $anggotaId)
+                ->where('status', 'selesai')
+                ->whereBetween('created_at', [$mStart, $mEnd])
+                ->sum('total_harga');
+
+            $mBayar = (float) PembayaranHutang::where('anggota_id', $anggotaId)
+                ->where('status', 'approved')
+                ->whereBetween(DB::raw('COALESCE(approved_at, created_at)'), [$mStart, $mEnd])
+                ->sum('nominal');
+
+            $monthlyStats[] = [
+                'bulan' => $shortBulan[(int) $target->month] ?? $target->format('M'),
+                'total_belanja' => $mBelanja,
+                'total_bayar_hutang' => $mBayar,
+            ];
+        }
+
+        // 6. Scoring (0 - 100)
+        $skorInterval = 35;
+        if ($hutang > 0 || $payDates->count() >= 2) {
+            if ($avgIntervalDays <= 7) {
+                $skorInterval = 35;
+            } elseif ($avgIntervalDays <= 14) {
+                $skorInterval = 28;
+            } elseif ($avgIntervalDays <= 21) {
+                $skorInterval = 18;
+            } elseif ($avgIntervalDays <= 30) {
+                $skorInterval = 10;
+            } else {
+                $skorInterval = 4;
+            }
+        }
+
+        $skorMetode = (int) round(($rasioNonHutang / 100.0) * 25.0);
+
+        if ($pendingCnt === 0) {
+            $skorPending = 20;
+        } elseif ($pendingCnt <= 2) {
+            $skorPending = 14;
+        } elseif ($pendingCnt <= 5) {
+            $skorPending = 8;
+        } else {
+            $skorPending = 2;
+        }
+
+        if ($utilisasi <= 30) {
+            $skorUtilisasi = 20;
+        } elseif ($utilisasi <= 50) {
+            $skorUtilisasi = 15;
+        } elseif ($utilisasi <= 75) {
+            $skorUtilisasi = 10;
+        } elseif ($utilisasi <= 90) {
+            $skorUtilisasi = 5;
+        } else {
+            $skorUtilisasi = 2;
+        }
+
+        $skor = min(100, $skorInterval + $skorMetode + $skorPending + $skorUtilisasi);
+        if ($skor >= 75) {
+            $predikat = 'Sehat';
+        } elseif ($skor >= 50) {
+            $predikat = 'Cukup Baik';
+        } else {
+            $predikat = 'Perlu Perhatian';
+        }
+
+        $rekomendasi = 'Perilaku keuangan Anda baik. Pertahankan disiplin pembayaran dan transaksi non-hutang.';
+        if ($pendingCnt > 0) {
+            $formattedPending = 'Rp ' . number_format($pendingNominal, 0, ',', '.');
+            $rekomendasi = "Selesaikan {$pendingCnt} transaksi pending ({$formattedPending}) di kasir agar skor kesehatan meningkat.";
+        } elseif ($utilisasi > 75) {
+            $rekomendasi = 'Pemakaian limit hutang sudah di atas 75%. Kurangi belanja hutang atau lakukan cicilan bayar.';
+        } elseif ($avgIntervalDays > 14 && $hutang > 0) {
+            $roundedDays = round($avgIntervalDays);
+            $rekomendasi = "Rata-rata interval bayar hutang {$roundedDays} hari. Usahakan bayar lebih rutin (≤ 14 hari).";
+        } elseif ($rasioNonHutang < 50) {
+            $rekomendasi = 'Mayoritas transaksi masih memakai hutang. Gunakan saldo/tunai/QRIS untuk skor lebih sehat.';
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'skor' => $skor,
+                'predikat' => $predikat,
+                'rasio_non_hutang_persen' => $rasioNonHutang,
+                'rata_interval_bayar_hari' => $avgIntervalDays,
+                'total_transaksi_pending' => $pendingCnt,
+                'nominal_transaksi_pending' => $pendingNominal,
+                'utilisasi_limit_persen' => $utilisasi,
+                'rekomendasi' => $rekomendasi,
+                'metode_breakdown' => $breakdown,
+                'monthly_stats' => $monthlyStats,
             ],
         ]);
     }
