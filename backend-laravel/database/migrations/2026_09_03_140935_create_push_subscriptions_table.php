@@ -19,17 +19,19 @@ return new class extends Migration
         /** @var string $tableName */
         $tableName = config('webpush.table_name');
 
-        Schema::connection($connection)->create($tableName, function (Blueprint $table) {
-            $table->bigIncrements('id');
-            $table->morphs('subscribable', 'push_subscriptions_subscribable_morph_idx');
-            $table->string('endpoint', PushSubscription::ENDPOINT_MAX_LENGTH)
-                ->charset('ascii')
-                ->unique();
-            $table->string('public_key')->nullable();
-            $table->string('auth_token')->nullable();
-            $table->string('content_encoding')->nullable();
-            $table->timestamps();
-        });
+        if (! Schema::connection($connection)->hasTable($tableName)) {
+            Schema::connection($connection)->create($tableName, function (Blueprint $table) {
+                $table->bigIncrements('id');
+                $table->morphs('subscribable', 'push_subscriptions_subscribable_morph_idx');
+                $table->string('endpoint', PushSubscription::ENDPOINT_MAX_LENGTH)
+                    ->charset('ascii')
+                    ->unique();
+                $table->string('public_key')->nullable();
+                $table->string('auth_token')->nullable();
+                $table->string('content_encoding')->nullable();
+                $table->timestamps();
+            });
+        }
     }
 
     /**

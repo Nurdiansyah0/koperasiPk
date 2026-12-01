@@ -18,6 +18,8 @@ data class CachedBarangEntity(
     val barangId: Int,
     @ColumnInfo(name = "nama_barang")
     val namaBarang: String,
+    @ColumnInfo(name = "gambar")
+    val gambar: String? = null,
     @ColumnInfo(name = "kategori")
     val kategori: String? = null,
     @ColumnInfo(name = "stok")

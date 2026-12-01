@@ -9,11 +9,15 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('barang', function (Blueprint $table) {
-            $table->date('tgl_kadaluarsa_toko')->nullable()->after('stok_gudang');
-            $table->date('tgl_kadaluarsa_gudang')->nullable()->after('tgl_kadaluarsa_toko');
+            if (! Schema::hasColumn('barang', 'tgl_kadaluarsa_toko')) {
+                $table->date('tgl_kadaluarsa_toko')->nullable()->after('stok_gudang');
+            }
+            if (! Schema::hasColumn('barang', 'tgl_kadaluarsa_gudang')) {
+                $table->date('tgl_kadaluarsa_gudang')->nullable()->after('tgl_kadaluarsa_toko');
+            }
         });
 
-        if (Schema::hasTable('riwayat_restock')) {
+        if (Schema::hasTable('riwayat_restock') && ! Schema::hasColumn('riwayat_restock', 'tanggal_kadaluarsa')) {
             Schema::table('riwayat_restock', function (Blueprint $table) {
                 $table->date('tanggal_kadaluarsa')->nullable()->after('sumber_dana');
             });

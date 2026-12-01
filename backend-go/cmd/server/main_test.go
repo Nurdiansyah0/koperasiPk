@@ -42,6 +42,8 @@ func setupTestRouter(t *testing.T) (*gin.Engine, *sqlx.DB) {
 		simpanan_wajib REAL DEFAULT 0,
 		hutang REAL DEFAULT 0,
 		shu REAL DEFAULT 0,
+		no_whatsapp TEXT NULL,
+		foto_profil TEXT NULL,
 		persetujuan_shu_master_at TEXT NULL
 	);
 	CREATE TABLE jabatan_anggota (

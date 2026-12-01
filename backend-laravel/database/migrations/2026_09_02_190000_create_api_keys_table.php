@@ -8,21 +8,21 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::dropIfExists('api_keys');
-
-        Schema::create('api_keys', function (Blueprint $table) {
-            $table->id();
-            $table->string('name');
-            $table->string('key', 64)->unique()->index();
-            $table->string('secret', 128)->nullable();
-            $table->json('permissions')->nullable();
-            $table->text('allowed_origins')->nullable();
-            $table->boolean('is_active')->default(true)->index();
-            $table->timestamp('last_used_at')->nullable();
-            $table->timestamp('expires_at')->nullable();
-            $table->unsignedBigInteger('created_by')->nullable();
-            $table->timestamps();
-        });
+        if (! Schema::hasTable('api_keys')) {
+            Schema::create('api_keys', function (Blueprint $table) {
+                $table->id();
+                $table->string('name');
+                $table->string('key', 64)->unique()->index();
+                $table->string('secret', 128)->nullable();
+                $table->json('permissions')->nullable();
+                $table->text('allowed_origins')->nullable();
+                $table->boolean('is_active')->default(true)->index();
+                $table->timestamp('last_used_at')->nullable();
+                $table->timestamp('expires_at')->nullable();
+                $table->unsignedBigInteger('created_by')->nullable();
+                $table->timestamps();
+            });
+        }
     }
 
     public function down(): void

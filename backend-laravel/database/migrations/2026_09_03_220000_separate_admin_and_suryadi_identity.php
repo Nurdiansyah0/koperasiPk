@@ -7,20 +7,28 @@ return new class extends Migration
 {
     public function up(): void
     {
-        // 1. Ensure user 'admin' (User 1) is strictly the primary administrator
+        $defaultHash = '$2y$10$KXJmPXisr.GZW/dO7tiHNOu2tjDSdCIf30fTKnLd4WGCLjTh/ypUW';
+
+        // 1. Ensure user 'Admin' (User 1) is strictly the primary administrator
         $adminUser = DB::table('users')->where('user_id', 1)->first();
         if ($adminUser) {
             DB::table('users')->where('user_id', 1)->update([
                 'username' => 'Admin',
                 'role' => 'admin',
             ]);
+        } else {
+            DB::table('users')->insert([
+                'user_id' => 1,
+                'username' => 'Admin',
+                'password_hash' => $defaultHash,
+                'role' => 'admin',
+                'created_at' => '2025-09-23 11:36:39',
+            ]);
         }
 
         // 2. Ensure 'suryadi' exists as his own user identity (using AUTO_INCREMENT)
         $suryadiUser = DB::table('users')->whereRaw('LOWER(username) = ?', ['suryadi'])->first();
         if (! $suryadiUser) {
-            $defaultHash = '$2y$10$KXJmPXisr.GZW/dO7tiHNOu2tjDSdCIf30fTKnLd4WGCLjTh/ypUW';
-
             $suryadiUserId = DB::table('users')->insertGetId([
                 'username' => 'suryadi',
                 'password_hash' => $defaultHash,

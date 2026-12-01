@@ -8,9 +8,11 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('cash_adjustments', function (Blueprint $table) {
-            $table->unique('reference');
-        });
+        if (Schema::hasTable('cash_adjustments') && ! Schema::hasIndex('cash_adjustments', ['reference'], 'unique')) {
+            Schema::table('cash_adjustments', function (Blueprint $table) {
+                $table->unique('reference');
+            });
+        }
     }
 
     public function down(): void

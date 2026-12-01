@@ -104,6 +104,9 @@ fun KasirRoot(
         NetworkKasirRepository(
             api = container.createService<KasirApi>(),
             json = container.json,
+            barangDao = container.database.barangDao(),
+            anggotaDao = container.database.anggotaDao(),
+            offlineCache = container.offlineCache,
         )
     }
     val shellViewModel: KasirShellViewModel = viewModel(

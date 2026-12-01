@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.os.StrictMode
 import id.koperasipk.app.core.database.KoperasiDatabase
+import id.koperasipk.app.core.database.OfflineJsonCache
 import id.koperasipk.app.core.datastore.SessionManager
 import id.koperasipk.app.core.datastore.TokenStore
 import id.koperasipk.app.core.network.KoperasiApi
@@ -32,11 +33,16 @@ class AppContainer(context: Context) {
         json = json,
     )
     val database: KoperasiDatabase = KoperasiDatabase.getInstance(appContext)
+    val offlineCache: OfflineJsonCache = OfflineJsonCache(
+        dao = database.jsonSnapshotDao(),
+        json = json,
+    )
     val koperasiApi: KoperasiApi = retrofit.create(KoperasiApi::class.java)
     val authRepository: AuthRepository = AuthRepository(
         api = koperasiApi,
         sessionManager = sessionManager,
         json = json,
+        offlineCache = offlineCache,
     )
 
     inline fun <reified T> createService(): T = retrofit.create(T::class.java)

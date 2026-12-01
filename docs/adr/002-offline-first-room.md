@@ -9,7 +9,10 @@
 Menggunakan **Room DB** (`KoperasiDatabase`) sebagai local cache layer dengan strategi **Network-First with Cache Fallback**:
 1. Saat online & fetch sukses (`ApiResult.Success`), repository menyimpan snapshot terbaru ke Room DB (`replaceAll` dalam transaksi).
 2. Saat jaringan gagal (`ApiResult.Error` karena timeout/offline), repository membaca cache terakhir dari Room DB dan mengembalikannya jika tersedia.
-3. Cache mencakup data master utama: `CachedBarangEntity` (`BarangDao`) dan `CachedAnggotaEntity` (`AnggotaDao`).
+3. Cache mencakup:
+   - Data master terstruktur: `CachedBarangEntity` (`BarangDao`, termasuk gambar) dan `CachedAnggotaEntity` (`AnggotaDao`).
+   - Snapshot payload JSON per endpoint baca (`CachedJsonSnapshotEntity` / `OfflineJsonCache`) untuk seluruh layar baca **Admin** (Dashboard, SHU, Laporan, Setoran, Selisih, PKM, Jabatan, API Keys), **Kasir** (Dashboard, POS, Pesanan, Hutang, Riwayat, Setoran, Tarik Tunai, Serah Terima), **Anggota** (Profil, Katalog/Paket, Riwayat, Keuangan, SHU), dan **Akun Saya**.
+   - Migrasi skema Room eksplisit (`MIGRATION_1_2`, `MIGRATION_2_3`) agar cache pengguna lama tidak hilang saat upgrade versi DB.
 
 ## Konsekuensi
 

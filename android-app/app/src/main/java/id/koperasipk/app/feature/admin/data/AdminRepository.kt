@@ -6,6 +6,7 @@ import id.koperasipk.app.core.database.AnggotaDao
 import id.koperasipk.app.core.database.BarangDao
 import id.koperasipk.app.core.database.CachedAnggotaEntity
 import id.koperasipk.app.core.database.CachedBarangEntity
+import id.koperasipk.app.core.database.OfflineJsonCache
 import kotlinx.serialization.json.Json
 
 interface AdminRepository {
@@ -66,10 +67,64 @@ class NetworkAdminRepository(
     private val json: Json,
     private val barangDao: BarangDao? = null,
     private val anggotaDao: AnggotaDao? = null,
+    private val offlineCache: OfflineJsonCache? = null,
 ) : AdminRepository {
 
+    private suspend inline fun <reified T> cachedCall(
+        key: String,
+        noinline fallbackBuilder: (suspend () -> T?)? = null,
+        crossinline block: suspend () -> ApiResult<T>,
+    ): ApiResult<T> {
+        return if (offlineCache != null) {
+            offlineCache.fetchWithFallback(
+                key = key,
+                fallbackBuilder = fallbackBuilder,
+                networkCall = block,
+            )
+        } else {
+            block()
+        }
+    }
+
+    private suspend fun synthesizeDashboardFromLocalTables(): AdminDashboardResponse? {
+        val barangList = runCatching { barangDao?.getAll().orEmpty() }.getOrDefault(emptyList())
+        val anggotaList = runCatching { anggotaDao?.getAll().orEmpty() }.getOrDefault(emptyList())
+        if (barangList.isEmpty() && anggotaList.isEmpty()) return null
+
+        val dtoBarang = barangList.map { it.toDto() }
+        val kritisItems = dtoBarang
+            .filter { it.isTokoUnderPkm }
+            .map {
+                StokKritisItemDto(
+                    barangId = it.barangId,
+                    namaBarang = it.namaBarang,
+                    stok = it.stok,
+                    pkm = it.effectivePkm,
+                    hargaModal = it.hargaModal,
+                )
+            }
+
+        return AdminDashboardResponse(
+            success = true,
+            totalAnggota = anggotaList.size,
+            totalHutangBeredar = anggotaList.sumOf { it.hutang },
+            totalSaldoAnggota = anggotaList.sumOf { it.saldo },
+            totalShuTersedia = anggotaList.sumOf { it.shu },
+            totalAsetBarang = dtoBarang.sumOf { it.stok * it.hargaModal },
+            stokKritisCount = kritisItems.size,
+            stokKritisItems = kritisItems.take(20),
+            expiredCount = dtoBarang.count { it.isAnyExpired },
+            nearExpiryCount = dtoBarang.count { it.isAnyNearExpiry },
+        )
+    }
+
     override suspend fun getDashboardStats(): ApiResult<AdminDashboardResponse> =
-        safeApiCall(json) { api.getDashboardStats() }
+        cachedCall(
+            key = "admin_dashboard_stats",
+            fallbackBuilder = { synthesizeDashboardFromLocalTables() },
+        ) {
+            safeApiCall(json) { api.getDashboardStats() }
+        }
 
     override suspend fun getBarang(): ApiResult<List<AdminBarangDto>> {
         val result = safeApiCall(json) { api.getBarang().data }
@@ -115,7 +170,9 @@ class NetworkAdminRepository(
         }
 
     override suspend fun getRiwayatRestock(): ApiResult<RiwayatRestockResponse> =
-        safeApiCall(json) { api.getRiwayatRestock() }
+        cachedCall(key = "admin_riwayat_restock") {
+            safeApiCall(json) { api.getRiwayatRestock() }
+        }
 
     override suspend fun mutasiStok(request: MutasiStokRequest): ApiResult<StokMutationResponse> =
         safeChecked {
@@ -174,13 +231,43 @@ class NetworkAdminRepository(
         safeCheckedMessage { api.hapusUser(HapusUserRequest(userId)) }
 
     override suspend fun getSetoranKasir(): ApiResult<List<SetoranKasirItemDto>> =
-        safeApiCall(json) { api.getSetoranKasir().data }
+        cachedCall(key = "admin_setoran_kasir") {
+            safeApiCall(json) { api.getSetoranKasir().data }
+        }
 
     override suspend fun approveSetoranKasir(setoranId: Int, action: String): ApiResult<String> =
         safeCheckedMessage { api.approveSetoranKasir(ApproveSetoranRequest(setoranId, action)) }
 
     override suspend fun getShuManagement(): ApiResult<ShuManagementDataDto> =
-        safeApiCall(json) { api.getShuManagement().data ?: ShuManagementDataDto() }
+        cachedCall(
+            key = "admin_shu_management",
+            fallbackBuilder = {
+                val anggotaCached = runCatching { anggotaDao?.getAll().orEmpty() }.getOrDefault(emptyList())
+                if (anggotaCached.isEmpty()) {
+                    null
+                } else {
+                    ShuManagementDataDto(
+                        summary = ShuManagementSummaryDto(
+                            totalShu = anggotaCached.sumOf { it.shu },
+                            totalSaldo = anggotaCached.sumOf { it.saldo },
+                            totalHutang = anggotaCached.sumOf { it.hutang },
+                            totalAnggota = anggotaCached.size,
+                        ),
+                        anggota = anggotaCached.map {
+                            ShuAnggotaDto(
+                                anggotaId = it.anggotaId,
+                                namaLengkap = it.namaLengkap.ifBlank { it.username },
+                                saldo = it.saldo,
+                                shu = it.shu,
+                                hutang = it.hutang,
+                            )
+                        },
+                    )
+                }
+            },
+        ) {
+            safeApiCall(json) { api.getShuManagement().data ?: ShuManagementDataDto() }
+        }
 
     override suspend fun prosesKonversiShu(request: ProsesKonversiShuRequest): ApiResult<String> =
         safeCheckedMessage { api.prosesKonversiShu(request) }
@@ -189,10 +276,58 @@ class NetworkAdminRepository(
         safeCheckedMessage { api.topupShu(TopupShuRequest(namaAnggotaUsername, nominal)) }
 
     override suspend fun getShuDistribusi(tahun: String?, limit: Int?): ApiResult<ShuDistribusiResponse> =
-        safeApiCall(json) { api.getShuDistribusi(tahun = tahun, limit = limit) }
+        cachedCall(key = "admin_shu_distribusi_${tahun ?: "all"}_${limit ?: 100}") {
+            safeApiCall(json) { api.getShuDistribusi(tahun = tahun, limit = limit) }
+        }
 
     override suspend fun getPkmAnalysis(days: Int, leadTimeDays: Int, search: String?): ApiResult<PkmAnalysisResponse> =
-        safeApiCall(json) { api.getPkmAnalysis(days = days, leadTimeDays = leadTimeDays, search = search) }
+        cachedCall(
+            key = "admin_pkm_${days}_${leadTimeDays}_${search.orEmpty()}",
+            fallbackBuilder = {
+                val cachedBarang = runCatching { barangDao?.getAll().orEmpty() }.getOrDefault(emptyList())
+                if (cachedBarang.isEmpty()) {
+                    null
+                } else {
+                    val q = search?.trim()?.lowercase().orEmpty()
+                    val filtered = if (q.isEmpty()) cachedBarang else cachedBarang.filter { it.namaBarang.lowercase().contains(q) }
+                    val items = filtered.map { b ->
+                        val pkmVal = b.pkm.coerceAtLeast(1)
+                        val recBuy = (pkmVal - b.stok).coerceAtLeast(0)
+                        PkmItemDto(
+                            barangId = b.barangId,
+                            namaBarang = b.namaBarang,
+                            stok = b.stok,
+                            stokToko = b.stokToko,
+                            stokGudang = b.stokGudang,
+                            hargaModal = b.hargaModal,
+                            hargaJual = b.hargaJual,
+                            salesPeriodDays = days,
+                            leadTimeDays = leadTimeDays,
+                            recommendedPkm = pkmVal,
+                            recommendedBuy = recBuy,
+                            estimasiBiayaKulakan = recBuy * b.hargaModal,
+                            pkm = pkmVal,
+                            statusPkm = if (b.stokToko < pkmVal) "under_pkm" else "aman",
+                        )
+                    }
+                    PkmAnalysisResponse(
+                        success = true,
+                        data = items,
+                        summary = PkmSummaryDto(
+                            totalBarang = items.size,
+                            days = days,
+                            leadTimeDays = leadTimeDays,
+                            totalPkmUnits = items.sumOf { it.pkm },
+                            avgPkm = if (items.isNotEmpty()) items.sumOf { it.pkm }.toDouble() / items.size else 0.0,
+                            totalEstimatedBudget = items.sumOf { it.estimasiBiayaKulakan },
+                            totalItemsToBuy = items.count { it.recommendedBuy > 0 },
+                        ),
+                    )
+                }
+            },
+        ) {
+            safeApiCall(json) { api.getPkmAnalysis(days = days, leadTimeDays = leadTimeDays, search = search) }
+        }
 
     override suspend fun updatePkm(barangId: Int, pkm: Int): ApiResult<String> =
         safeCheckedMessage { api.updatePkm(UpdatePkmRequest(barangId, pkm)) }
@@ -200,11 +335,26 @@ class NetworkAdminRepository(
     override suspend fun autoCalculatePkm(days: Int, leadTimeDays: Int): ApiResult<String> =
         safeCheckedMessage { api.autoCalculatePkm(AutoCalculatePkmRequest(days, leadTimeDays)) }
 
-    override suspend fun getLaporanTransaksi(request: LaporanTransaksiRequest): ApiResult<LaporanTransaksiResponse> =
-        safeApiCall(json) { api.getLaporanTransaksi(request) }
+    override suspend fun getLaporanTransaksi(request: LaporanTransaksiRequest): ApiResult<LaporanTransaksiResponse> {
+        val key = "admin_laporan_${request.tanggalAwal.orEmpty()}_${request.tanggalAkhir.orEmpty()}_${request.metodePembayaran.orEmpty()}_${request.kasirId.orEmpty()}_${request.pembeliType.orEmpty()}_${request.search.orEmpty()}_${request.page}_${request.perPage}"
+        return cachedCall(
+            key = key,
+            fallbackBuilder = {
+                offlineCache?.read("admin_laporan_latest", LaporanTransaksiResponse.serializer())
+            },
+        ) {
+            val res = safeApiCall(json) { api.getLaporanTransaksi(request) }
+            if (res is ApiResult.Success && request.page == 1 && request.search.isNullOrBlank()) {
+                offlineCache?.save("admin_laporan_latest", LaporanTransaksiResponse.serializer(), res.data)
+            }
+            res
+        }
+    }
 
     override suspend fun getPengeluaran(tanggalAwal: String?, tanggalAkhir: String?, search: String?): ApiResult<PengeluaranListResponse> =
-        safeApiCall(json) { api.getPengeluaran(tanggalAwal = tanggalAwal, tanggalAkhir = tanggalAkhir, search = search) }
+        cachedCall(key = "admin_pengeluaran_${tanggalAwal.orEmpty()}_${tanggalAkhir.orEmpty()}_${search.orEmpty()}") {
+            safeApiCall(json) { api.getPengeluaran(tanggalAwal = tanggalAwal, tanggalAkhir = tanggalAkhir, search = search) }
+        }
 
     override suspend fun tambahPengeluaran(request: TambahPengeluaranRequest): ApiResult<TambahPengeluaranResponse> =
         safeChecked {
@@ -224,16 +374,24 @@ class NetworkAdminRepository(
         }
 
     override suspend fun getDataKasir(): ApiResult<List<KasirDropdownDto>> =
-        safeApiCall(json) { api.getDataKasir().data }
+        cachedCall(key = "admin_data_kasir") {
+            safeApiCall(json) { api.getDataKasir().data }
+        }
 
     override suspend fun getLaporanSelisihKasir(): ApiResult<LaporanSelisihDataDto> =
-        safeApiCall(json) { api.getLaporanSelisihKasir().data ?: LaporanSelisihDataDto() }
+        cachedCall(key = "admin_laporan_selisih") {
+            safeApiCall(json) { api.getLaporanSelisihKasir().data ?: LaporanSelisihDataDto() }
+        }
 
     override suspend fun getLaporanTarikTunai(): ApiResult<LaporanTarikTunaiResponse> =
-        safeApiCall(json) { api.getLaporanTarikTunai() }
+        cachedCall(key = "admin_laporan_tarik_tunai") {
+            safeApiCall(json) { api.getLaporanTarikTunai() }
+        }
 
     override suspend fun getDaftarJabatan(): ApiResult<JabatanListResponse> =
-        safeApiCall(json) { api.getDaftarJabatan() }
+        cachedCall(key = "admin_daftar_jabatan") {
+            safeApiCall(json) { api.getDaftarJabatan() }
+        }
 
     override suspend fun assignJabatan(request: AssignJabatanRequest): ApiResult<String> =
         safeCheckedMessage { api.assignJabatan(request) }
@@ -242,7 +400,9 @@ class NetworkAdminRepository(
         safeCheckedMessage { api.revokeJabatan(request) }
 
     override suspend fun listApiKeys(): ApiResult<ApiKeyListResponse> =
-        safeApiCall(json) { api.listApiKeys() }
+        cachedCall(key = "admin_api_keys") {
+            safeApiCall(json) { api.listApiKeys() }
+        }
 
     override suspend fun createApiKey(request: CreateApiKeyRequest): ApiResult<CreateApiKeyResponse> =
         safeChecked {
@@ -301,6 +461,7 @@ private fun AdminBarangDto.toCachedEntity(): CachedBarangEntity =
     CachedBarangEntity(
         barangId = barangId,
         namaBarang = namaBarang,
+        gambar = gambar,
         stok = stok,
         stokToko = effectiveStokToko,
         stokGudang = effectiveStokGudang,
@@ -317,6 +478,7 @@ private fun CachedBarangEntity.toDto(): AdminBarangDto =
     AdminBarangDto(
         barangId = barangId,
         namaBarang = namaBarang,
+        gambar = gambar,
         stok = stok,
         stokToko = stokToko,
         stokGudang = stokGudang,

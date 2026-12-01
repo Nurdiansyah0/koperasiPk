@@ -9,26 +9,26 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::dropIfExists('jabatan_anggota');
+        if (! Schema::hasTable('jabatan_anggota')) {
+            Schema::create('jabatan_anggota', function (Blueprint $table) {
+                $table->id('jabatan_id');
+                $table->integer('user_id');
+                $table->string('role', 30); // 'admin', 'kasir', 'pengurus', 'anggota'
+                $table->string('status', 20)->default('aktif'); // 'aktif', 'nonaktif'
+                $table->integer('ditugaskan_oleh')->nullable();
+                $table->text('catatan')->nullable();
+                $table->timestamp('assigned_at')->useCurrent();
+                $table->timestamp('revoked_at')->nullable();
+                $table->timestamps();
 
-        Schema::create('jabatan_anggota', function (Blueprint $table) {
-            $table->id('jabatan_id');
-            $table->integer('user_id');
-            $table->string('role', 30); // 'admin', 'kasir', 'pengurus', 'anggota'
-            $table->string('status', 20)->default('aktif'); // 'aktif', 'nonaktif'
-            $table->integer('ditugaskan_oleh')->nullable();
-            $table->text('catatan')->nullable();
-            $table->timestamp('assigned_at')->useCurrent();
-            $table->timestamp('revoked_at')->nullable();
-            $table->timestamps();
-
-            $table->index('user_id');
-            $table->index('ditugaskan_oleh');
-        });
+                $table->index('user_id');
+                $table->index('ditugaskan_oleh');
+            });
+        }
 
         // Seed initial active roles based on current users
         $adminUser = DB::table('users')->where('username', 'Admin')->first();
-        if ($adminUser) {
+        if ($adminUser && ! DB::table('jabatan_anggota')->where('user_id', $adminUser->user_id)->where('role', 'admin')->exists()) {
             DB::table('jabatan_anggota')->insert([
                 'user_id' => $adminUser->user_id,
                 'role' => 'admin',
@@ -42,15 +42,17 @@ return new class extends Migration
 
         $kasirUsers = DB::table('users')->where('role', 'kasir')->get();
         foreach ($kasirUsers as $ku) {
-            DB::table('jabatan_anggota')->insert([
-                'user_id' => $ku->user_id,
-                'role' => 'kasir',
-                'status' => 'aktif',
-                'catatan' => 'Petugas Kasir Toko Koperasi',
-                'assigned_at' => now(),
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+            if (! DB::table('jabatan_anggota')->where('user_id', $ku->user_id)->where('role', 'kasir')->exists()) {
+                DB::table('jabatan_anggota')->insert([
+                    'user_id' => $ku->user_id,
+                    'role' => 'kasir',
+                    'status' => 'aktif',
+                    'catatan' => 'Petugas Kasir Toko Koperasi',
+                    'assigned_at' => now(),
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
         }
     }
 

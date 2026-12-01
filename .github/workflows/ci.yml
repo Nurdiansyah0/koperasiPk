@@ -37,7 +37,7 @@ jobs:
         run: go vet ./...
 
       - name: Test (with race detector)
-        run: go test -race -count=1 -timeout=120s ./internal/handler/...
+        run: go test -race -count=1 -timeout=120s ./...
         env:
           DB_DRIVER: sqlite
           JWT_SECRET: ci-test-secret-do-not-use-in-prod
@@ -78,22 +78,29 @@ jobs:
       - name: Prepare .env
         run: |
           cp .env.example .env || cp .env.testing .env || true
+          echo "" >> .env
           echo "APP_KEY=" >> .env
-          php artisan key:generate --force
+          echo "NIGHTWATCH_ENABLED=false" >> .env
           echo "DB_CONNECTION=sqlite" >> .env
           echo "DB_DATABASE=database/database.sqlite" >> .env
+          php artisan key:generate --force
 
-      - name: Run migrations
+      - name: Run migrations & CI baseline seed
+        env:
+          NIGHTWATCH_ENABLED: "false"
         run: |
           rm -f database/database.sqlite
           sqlite3 database/database.sqlite < ../schema_sqlite.sql
           php artisan migrate --force
+          php artisan db:seed --class='Database\Seeders\CiBaselineSeeder' --force
 
       - name: Run tests
-        run: php artisan test --parallel --stop-on-failure
+        env:
+          NIGHTWATCH_ENABLED: "false"
+        run: php artisan test --stop-on-failure
 
   # ─────────────────────────────────────────────
-  # 3. Android Unit Tests
+  # 3. Android Unit Tests & Debug Compile
   # ─────────────────────────────────────────────
   test-android:
     name: "🤖 Android Unit Tests"
@@ -106,13 +113,13 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Setup JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           java-version: "21"
-          distribution: "jetbrains"
+          distribution: "temurin"
 
-      - name: Setup Gradle cache
-        uses: gradle/actions/setup-gradle@v3
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Run unit tests
         run: ./gradlew testDevDebugUnitTest --no-daemon

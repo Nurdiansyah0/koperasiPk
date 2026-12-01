@@ -14,12 +14,20 @@ return new class extends Migration
     {
         $connection = config('webpush.database_connection');
         $table = config('webpush.table_name');
+        $schema = Schema::connection($connection);
 
-        Schema::connection($connection)->table($table, function (Blueprint $blueprint): void {
-            $blueprint->dropUnique(['endpoint']);
-        });
+        if ($schema->getConnection()->getDriverName() === 'sqlite') {
+            // SQLite treats VARCHAR lengths as unconstrained TEXT affinity and schema_sqlite.sql already defines UNIQUE(endpoint)
+            return;
+        }
 
-        Schema::connection($connection)->table($table, function (Blueprint $blueprint): void {
+        if ($schema->hasIndex($table, ['endpoint'], 'unique')) {
+            $schema->table($table, function (Blueprint $blueprint): void {
+                $blueprint->dropUnique(['endpoint']);
+            });
+        }
+
+        $schema->table($table, function (Blueprint $blueprint): void {
             $blueprint->string('endpoint', PushSubscription::ENDPOINT_MAX_LENGTH)
                 ->charset('ascii')
                 ->unique()

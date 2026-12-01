@@ -86,6 +86,7 @@ fun AdminRoot(
             json = container.json,
             barangDao = container.database.barangDao(),
             anggotaDao = container.database.anggotaDao(),
+            offlineCache = container.offlineCache,
         )
     }
 

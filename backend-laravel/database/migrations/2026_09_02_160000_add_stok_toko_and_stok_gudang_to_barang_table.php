@@ -10,8 +10,12 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('barang', function (Blueprint $table) {
-            $table->integer('stok_toko')->default(0)->after('stok');
-            $table->integer('stok_gudang')->default(0)->after('stok_toko');
+            if (! Schema::hasColumn('barang', 'stok_toko')) {
+                $table->integer('stok_toko')->default(0)->after('stok');
+            }
+            if (! Schema::hasColumn('barang', 'stok_gudang')) {
+                $table->integer('stok_gudang')->default(0)->after('stok_toko');
+            }
         });
 
         // Initialize 2-Tier stock allocation:

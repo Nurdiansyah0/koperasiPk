@@ -2,6 +2,11 @@ package id.koperasipk.app.feature.kasir.data
 
 import id.koperasipk.app.core.common.ApiResult
 import id.koperasipk.app.core.common.safeApiCall
+import id.koperasipk.app.core.database.AnggotaDao
+import id.koperasipk.app.core.database.BarangDao
+import id.koperasipk.app.core.database.CachedAnggotaEntity
+import id.koperasipk.app.core.database.CachedBarangEntity
+import id.koperasipk.app.core.database.OfflineJsonCache
 import id.koperasipk.app.core.network.BasicResponse
 import id.koperasipk.app.core.network.NetworkModule
 import kotlinx.serialization.json.Json
@@ -51,46 +56,152 @@ data class TarikTunaiOutcome(
 class NetworkKasirRepository(
     private val api: KasirApi,
     private val json: Json = NetworkModule.json,
+    private val barangDao: BarangDao? = null,
+    private val anggotaDao: AnggotaDao? = null,
+    private val offlineCache: OfflineJsonCache? = null,
 ) : KasirRepository {
 
+    private suspend inline fun <reified T> cachedCall(
+        key: String,
+        noinline fallbackBuilder: (suspend () -> T?)? = null,
+        crossinline block: suspend () -> ApiResult<T>,
+    ): ApiResult<T> {
+        return if (offlineCache != null) {
+            offlineCache.fetchWithFallback(
+                key = key,
+                fallbackBuilder = fallbackBuilder,
+                networkCall = block,
+            )
+        } else {
+            block()
+        }
+    }
+
     override suspend fun getDashboard(): ApiResult<DashboardKasirDto> =
-        unwrapData("Gagal memuat dashboard kasir") { api.getDashboard() }
+        cachedCall(
+            key = "kasir_dashboard",
+            fallbackBuilder = {
+                val hasLocalBarang = runCatching { (barangDao?.count() ?: 0) > 0 }.getOrDefault(false)
+                if (hasLocalBarang) DashboardKasirDto() else null
+            },
+        ) {
+            unwrapData("Gagal memuat dashboard kasir") { api.getDashboard() }
+        }
 
     override suspend fun getTransaksiTerbaru(): ApiResult<List<TransaksiTerbaruDto>> =
-        unwrapList("Gagal memuat transaksi terbaru") { api.getTransaksiTerbaru() }
+        cachedCall(key = "kasir_transaksi_terbaru") {
+            unwrapList("Gagal memuat transaksi terbaru") { api.getTransaksiTerbaru() }
+        }
 
-    override suspend fun getDataBarang(): ApiResult<List<BarangKasirDto>> =
-        unwrapList("Gagal memuat katalog barang") { api.getDataBarang() }
-
-    override suspend fun getPaketBelanja(): ApiResult<PaketBelanjaResponse> {
-        return when (val res = safeApiCall(json) { api.getPaketBelanja() }) {
-            is ApiResult.Error -> res
+    override suspend fun getDataBarang(): ApiResult<List<BarangKasirDto>> {
+        val result = unwrapList("Gagal memuat katalog barang") { api.getDataBarang() }
+        return when (result) {
             is ApiResult.Success -> {
-                if (!res.data.success) {
-                    ApiResult.Error("Gagal memuat paket belanja")
+                runCatching {
+                    offlineCache?.save(
+                        "kasir_data_barang",
+                        kotlinx.serialization.builtins.ListSerializer(BarangKasirDto.serializer()),
+                        result.data,
+                    )
+                }
+                result
+            }
+            is ApiResult.Error -> {
+                val snap = offlineCache?.read(
+                    "kasir_data_barang",
+                    kotlinx.serialization.builtins.ListSerializer(BarangKasirDto.serializer()),
+                )
+                if (!snap.isNullOrEmpty()) {
+                    ApiResult.Success(snap)
                 } else {
-                    ApiResult.Success(res.data)
+                    val roomItems = runCatching { barangDao?.getAll().orEmpty() }.getOrDefault(emptyList())
+                    if (roomItems.isNotEmpty()) {
+                        ApiResult.Success(roomItems.map { it.toKasirBarangDto() })
+                    } else {
+                        result
+                    }
                 }
             }
         }
     }
 
-    override suspend fun getAllAnggota(): ApiResult<List<AnggotaKasirDto>> =
-        unwrapList("Gagal memuat daftar anggota") { api.getAllAnggota() }
+    override suspend fun getPaketBelanja(): ApiResult<PaketBelanjaResponse> =
+        cachedCall(key = "kasir_paket_belanja") {
+            when (val res = safeApiCall(json) { api.getPaketBelanja() }) {
+                is ApiResult.Error -> res
+                is ApiResult.Success -> {
+                    if (!res.data.success) {
+                        ApiResult.Error("Gagal memuat paket belanja")
+                    } else {
+                        ApiResult.Success(res.data)
+                    }
+                }
+            }
+        }
 
-    override suspend fun cariProfilAnggota(search: String?, anggotaId: Int?): ApiResult<AnggotaKasirDto> {
-        return when (val res = safeApiCall(json) { api.cariProfilAnggota(search = search, anggotaId = anggotaId) }) {
-            is ApiResult.Error -> res
+    override suspend fun getAllAnggota(): ApiResult<List<AnggotaKasirDto>> {
+        val result = unwrapList("Gagal memuat daftar anggota") { api.getAllAnggota() }
+        return when (result) {
             is ApiResult.Success -> {
-                val profil = res.data.profil
-                if (!res.data.success || profil == null) {
-                    ApiResult.Error(res.data.message.ifBlank { "Anggota tidak ditemukan" })
+                runCatching {
+                    offlineCache?.save(
+                        "kasir_all_anggota",
+                        kotlinx.serialization.builtins.ListSerializer(AnggotaKasirDto.serializer()),
+                        result.data,
+                    )
+                    anggotaDao?.replaceAll(result.data.map { it.toCachedEntity() })
+                }
+                result
+            }
+            is ApiResult.Error -> {
+                val snap = offlineCache?.read(
+                    "kasir_all_anggota",
+                    kotlinx.serialization.builtins.ListSerializer(AnggotaKasirDto.serializer()),
+                )
+                if (!snap.isNullOrEmpty()) {
+                    ApiResult.Success(snap)
                 } else {
-                    ApiResult.Success(profil)
+                    val roomMembers = runCatching { anggotaDao?.getAll().orEmpty() }.getOrDefault(emptyList())
+                    if (roomMembers.isNotEmpty()) {
+                        ApiResult.Success(roomMembers.map { it.toKasirAnggotaDto() })
+                    } else {
+                        result
+                    }
                 }
             }
         }
     }
+
+    override suspend fun cariProfilAnggota(search: String?, anggotaId: Int?): ApiResult<AnggotaKasirDto> =
+        cachedCall(
+            key = "kasir_cari_profil_${anggotaId ?: 0}_${search.orEmpty()}",
+            fallbackBuilder = {
+                val roomMembers = runCatching { anggotaDao?.getAll().orEmpty() }.getOrDefault(emptyList())
+                val matched = when {
+                    anggotaId != null -> roomMembers.firstOrNull { it.anggotaId == anggotaId }
+                    !search.isNullOrBlank() -> {
+                        val q = search.trim().lowercase()
+                        roomMembers.firstOrNull {
+                            it.namaLengkap.lowercase().contains(q) || it.username.lowercase().contains(q)
+                        }
+                    }
+                    else -> null
+                }
+                matched?.toKasirAnggotaDto()
+            },
+        ) {
+            when (val res = safeApiCall(json) { api.cariProfilAnggota(search = search, anggotaId = anggotaId) }) {
+                is ApiResult.Error -> res
+                is ApiResult.Success -> {
+                    val profil = res.data.profil
+                    if (!res.data.success || profil == null) {
+                        ApiResult.Error(res.data.message.ifBlank { "Anggota tidak ditemukan" })
+                    } else {
+                        ApiResult.Success(profil)
+                    }
+                }
+            }
+        }
 
     override suspend fun buatTransaksiKasir(request: BuatTransaksiRequest): ApiResult<BuatTransaksiResponse> {
         return when (val res = safeApiCall(json) { api.buatTransaksiKasir(request) }) {
@@ -110,7 +221,9 @@ class NetworkKasirRepository(
     }
 
     override suspend fun getPesananAnggota(): ApiResult<List<PesananAnggotaDto>> =
-        unwrapList("Gagal memuat pesanan anggota") { api.getPesananAnggota() }
+        cachedCall(key = "kasir_pesanan_anggota") {
+            unwrapList("Gagal memuat pesanan anggota") { api.getPesananAnggota() }
+        }
 
     override suspend fun simpanTransaksiKasir(transaksiIds: List<Int>): ApiResult<String> =
         unwrapMessage("Gagal menyelesaikan pesanan") {
@@ -159,7 +272,9 @@ class NetworkKasirRepository(
     }
 
     override suspend fun getAllPembayaranHutang(): ApiResult<List<PembayaranHutangDto>> =
-        unwrapList("Gagal memuat pembayaran hutang") { api.getAllPembayaranHutang() }
+        cachedCall(key = "kasir_pembayaran_hutang") {
+            unwrapList("Gagal memuat pembayaran hutang") { api.getAllPembayaranHutang() }
+        }
 
     override suspend fun approvePembayaranHutang(
         pembayaranId: Int,
@@ -178,19 +293,43 @@ class NetworkKasirRepository(
     override suspend fun getHistoryTransaksi(
         request: HistoryTransaksiRequest,
     ): ApiResult<LaravelPaginatorDto<RiwayatTransaksiDto>> =
-        unwrapData("Gagal memuat riwayat transaksi") { api.getHistoryTransaksi(request) }
+        cachedCall(
+            key = "kasir_history_${request.tanggalAwal.orEmpty()}_${request.tanggalAkhir.orEmpty()}_${request.jenisTransaksi.orEmpty()}_${request.status.orEmpty()}_${request.page}",
+            fallbackBuilder = {
+                offlineCache?.read(
+                    "kasir_history_latest",
+                    LaravelPaginatorDto.serializer(RiwayatTransaksiDto.serializer()),
+                )
+            },
+        ) {
+            val res = unwrapData("Gagal memuat riwayat transaksi") { api.getHistoryTransaksi(request) }
+            if (res is ApiResult.Success && request.page == 1 && request.tanggalAwal.isNullOrBlank()) {
+                offlineCache?.save(
+                    "kasir_history_latest",
+                    LaravelPaginatorDto.serializer(RiwayatTransaksiDto.serializer()),
+                    res.data,
+                )
+            }
+            res
+        }
 
     override suspend fun setorAdmin(nominal: Double): ApiResult<String> =
         unwrapMessage("Gagal mengajukan setoran") { api.setorAdmin(SetorAdminRequest(nominal = nominal)) }
 
     override suspend fun getRiwayatSetoran(): ApiResult<List<SetoranKasirDto>> =
-        unwrapList("Gagal memuat riwayat setoran") { api.getRiwayatSetoran() }
+        cachedCall(key = "kasir_riwayat_setoran") {
+            unwrapList("Gagal memuat riwayat setoran") { api.getRiwayatSetoran() }
+        }
 
     override suspend fun cekKelayakanTarikTunai(anggotaId: Int): ApiResult<KelayakanTarikTunaiDto> =
-        unwrapData("Gagal mengecek kelayakan tarik tunai") { api.cekKelayakanTarikTunai(anggotaId) }
+        cachedCall(key = "kasir_kelayakan_tarik_$anggotaId") {
+            unwrapData("Gagal mengecek kelayakan tarik tunai") { api.cekKelayakanTarikTunai(anggotaId) }
+        }
 
     override suspend fun getAntreanTarikTunai(): ApiResult<List<AntreanTarikTunaiDto>> =
-        unwrapList("Gagal memuat antrean tarik tunai") { api.getAntreanTarikTunai() }
+        cachedCall(key = "kasir_antrean_tarik_tunai") {
+            unwrapList("Gagal memuat antrean tarik tunai") { api.getAntreanTarikTunai() }
+        }
 
     override suspend fun prosesTarikTunai(
         tarikId: Int,
@@ -251,22 +390,55 @@ class NetworkKasirRepository(
     }
 
     override suspend fun getRiwayatTarikTunaiKasir(): ApiResult<List<RiwayatTarikTunaiDto>> =
-        unwrapList("Gagal memuat riwayat tarik tunai") { api.getRiwayatTarikTunaiKasir() }
+        cachedCall(key = "kasir_riwayat_tarik_tunai") {
+            unwrapList("Gagal memuat riwayat tarik tunai") { api.getRiwayatTarikTunaiKasir() }
+        }
 
     override suspend fun getDaftarKasir(): ApiResult<List<DaftarKasirDto>> =
-        unwrapList("Gagal memuat daftar kasir") { api.getDaftarKasir() }
+        cachedCall(key = "kasir_daftar_kasir") {
+            unwrapList("Gagal memuat daftar kasir") { api.getDaftarKasir() }
+        }
 
     override suspend fun getSerahTerimaForMe(
         type: String,
         page: Int,
     ): ApiResult<LaravelPaginatorDto<SerahTerimaDto>> =
-        unwrapData("Gagal memuat data serah terima") { api.getSerahTerimaForMe(type = type, page = page) }
+        cachedCall(key = "kasir_serah_terima_${type}_$page") {
+            unwrapData("Gagal memuat data serah terima") { api.getSerahTerimaForMe(type = type, page = page) }
+        }
 
     override suspend fun getSerahTerimaDraft(): ApiResult<SerahTerimaDraftDto> =
-        unwrapData("Gagal memuat draft serah terima") { api.getSerahTerimaDraft() }
+        cachedCall(
+            key = "kasir_serah_terima_draft",
+            fallbackBuilder = {
+                val roomBarang = runCatching { barangDao?.getAll().orEmpty() }.getOrDefault(emptyList())
+                if (roomBarang.isEmpty()) {
+                    null
+                } else {
+                    val mapped = roomBarang.map {
+                        CycleCountBarangDto(
+                            barangId = it.barangId,
+                            namaBarang = it.namaBarang,
+                            stokToko = it.stokToko,
+                            stokGudang = it.stokGudang,
+                            pkm = it.pkm,
+                            hargaJual = it.hargaJual,
+                        )
+                    }
+                    SerahTerimaDraftDto(
+                        cycleCountItems = mapped.take(15),
+                        allItems = mapped,
+                    )
+                }
+            },
+        ) {
+            unwrapData("Gagal memuat draft serah terima") { api.getSerahTerimaDraft() }
+        }
 
     override suspend fun getActiveShiftInfo(): ApiResult<ActiveShiftInfoDto> =
-        unwrapData("Gagal memuat informasi shift aktif") { api.getActiveShiftInfo() }
+        cachedCall(key = "kasir_active_shift_info") {
+            unwrapData("Gagal memuat informasi shift aktif") { api.getActiveShiftInfo() }
+        }
 
     override suspend fun createSerahTerima(
         kasirTo: Int,
@@ -374,3 +546,36 @@ class NetworkKasirRepository(
         }
     }
 }
+
+private fun CachedBarangEntity.toKasirBarangDto(): BarangKasirDto =
+    BarangKasirDto(
+        barangId = barangId,
+        namaBarang = namaBarang,
+        hargaJual = hargaJual,
+        harga = hargaJual,
+        stok = if (stokToko > 0) stokToko else stok,
+        satuan = satuan,
+    )
+
+private fun AnggotaKasirDto.toCachedEntity(): CachedAnggotaEntity =
+    CachedAnggotaEntity(
+        userId = if (userId != 0) userId else -anggotaId,
+        anggotaId = anggotaId,
+        username = username,
+        namaLengkap = displayName,
+        role = "anggota",
+        saldo = saldo,
+        hutang = hutang,
+        shu = shu,
+    )
+
+private fun CachedAnggotaEntity.toKasirAnggotaDto(): AnggotaKasirDto =
+    AnggotaKasirDto(
+        anggotaId = anggotaId,
+        userId = if (userId > 0) userId else 0,
+        namaLengkap = namaLengkap,
+        username = username,
+        saldo = saldo,
+        hutang = hutang,
+        shu = shu,
+    )

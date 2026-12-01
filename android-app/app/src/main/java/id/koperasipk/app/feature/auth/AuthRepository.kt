@@ -2,6 +2,7 @@ package id.koperasipk.app.feature.auth
 
 import id.koperasipk.app.core.common.ApiResult
 import id.koperasipk.app.core.common.safeApiCall
+import id.koperasipk.app.core.database.OfflineJsonCache
 import id.koperasipk.app.core.datastore.SessionManager
 import id.koperasipk.app.core.datastore.UserSession
 import id.koperasipk.app.core.network.ChangePasswordRequest
@@ -19,6 +20,7 @@ class AuthRepository(
     private val api: KoperasiApi,
     private val sessionManager: SessionManager,
     private val json: Json = NetworkModule.json,
+    private val offlineCache: OfflineJsonCache? = null,
 ) {
     val sessionFlow: StateFlow<UserSession?> = sessionManager.sessionFlow
 
@@ -48,6 +50,7 @@ class AuthRepository(
                         activeRoles = user.activeRoles,
                     )
                     sessionManager.saveSession(session)
+                    offlineCache?.save("auth_me_${user.resolvedUserId}", UserDto.serializer(), user)
                     ApiResult.Success(session)
                 }
             }
@@ -55,16 +58,42 @@ class AuthRepository(
     }
 
     suspend fun fetchMe(): ApiResult<UserDto> {
-        return when (val result = safeApiCall(json) { api.me() }) {
-            is ApiResult.Error -> result
-            is ApiResult.Success -> {
-                val user = result.data.user
-                if (!result.data.success || user == null) {
-                    ApiResult.Error(result.data.message.ifBlank { "Gagal memuat profil akun" })
-                } else {
-                    ApiResult.Success(user)
+        val currentSession = sessionManager.currentSession
+        val cacheKey = "auth_me_${currentSession?.userId ?: 0}"
+        val fallbackSessionUser: (suspend () -> UserDto?) = {
+            currentSession?.let { s ->
+                UserDto(
+                    userId = s.userId,
+                    id = s.userId,
+                    username = s.username,
+                    role = s.role,
+                    anggotaId = s.anggotaId,
+                    namaLengkap = s.name,
+                    activeRoles = s.activeRoles,
+                )
+            }
+        }
+        val callBlock: suspend () -> ApiResult<UserDto> = {
+            when (val result = safeApiCall(json) { api.me() }) {
+                is ApiResult.Error -> result
+                is ApiResult.Success -> {
+                    val user = result.data.user
+                    if (!result.data.success || user == null) {
+                        ApiResult.Error(result.data.message.ifBlank { "Gagal memuat profil akun" })
+                    } else {
+                        ApiResult.Success(user)
+                    }
                 }
             }
+        }
+        return if (offlineCache != null) {
+            offlineCache.fetchWithFallback(
+                key = cacheKey,
+                fallbackBuilder = fallbackSessionUser,
+                networkCall = callBlock,
+            )
+        } else {
+            callBlock()
         }
     }
 
