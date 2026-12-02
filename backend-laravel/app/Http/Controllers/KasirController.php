@@ -75,8 +75,8 @@ class KasirController extends Controller
     {
         $this->checkKasir($request);
 
-        $barang = Cache::remember('kasir_barang_catalog', 60, function () {
-            return Barang::select('barang_id', 'nama_barang', 'harga_jual', 'stok_toko as stok')
+        $barang = Cache::remember('kasir_barang_catalog_v2', 60, function () {
+            return Barang::select('barang_id', 'nama_barang', 'gambar', 'harga_jual', 'stok_toko as stok')
                 ->where('stok_toko', '>', 0)
                 ->orderBy('nama_barang', 'asc')
                 ->get();
@@ -163,6 +163,7 @@ class KasirController extends Controller
 
             DB::commit();
             Cache::forget('kasir_barang_catalog');
+            Cache::forget('kasir_barang_catalog_v2');
 
             return response()->json(['success' => true, 'message' => 'Pesanan berhasil dibatalkan dan saldo dikembalikan']);
         } catch (\Exception $e) {
@@ -264,6 +265,7 @@ class KasirController extends Controller
             }
             DB::commit();
             Cache::forget('kasir_barang_catalog');
+            Cache::forget('kasir_barang_catalog_v2');
 
             return response()->json(['success' => true, 'message' => 'Pesanan berhasil diselesaikan']);
         } catch (\Exception $e) {

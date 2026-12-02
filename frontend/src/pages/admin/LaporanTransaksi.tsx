@@ -387,13 +387,20 @@ export function LaporanTransaksi() {
     total_ewallet: 0,
     total_qr: 0,
     total_transfer: 0,
+    total_potong_tarik_tunai: 0,
+    pelunasan_hutang_masuk: 0,
+    tarik_tunai_keluar: 0,
     omset_anggota: 0,
     omset_umum: 0,
     avg_transaksi: 0,
+    total_piutang_beredar: 0,
+    transaksi_pending_count: 0,
+    transaksi_pending_nominal: 0,
+    rasio_eksposur_piutang_persen: 0,
     analisis_kesehatan: {}
   }
 
-  const kasLikuid = (summary.total_cash || 0) + (summary.total_ewallet || 0) + (summary.total_qr || 0) + (summary.total_transfer || 0)
+  const kasLikuid = (summary.total_cash || 0) + (summary.total_qr || 0) + (summary.total_transfer || 0) + (summary.pelunasan_hutang_masuk || 0)
   const marginGrossPercent = summary.total_pendapatan > 0 
     ? ((summary.total_keuntungan / summary.total_pendapatan) * 100).toFixed(1) 
     : '0.0'
@@ -643,6 +650,13 @@ export function LaporanTransaksi() {
                   <td className="border border-black p-1 text-center font-bold">D</td>
                   <td colSpan={2} className="border border-black p-1 uppercase font-bold">SISA HASIL USAHA BERSIH (NET SHU TAHUN BERJALAN):</td>
                   <td className="border border-black p-1 text-right font-mono font-bold">{formatRupiah(summary.total_laba_bersih)}</td>
+                </tr>
+                <tr className="border-b border-black text-[9.5px] italic text-gray-700">
+                  <td className="border border-black p-1 text-center">*</td>
+                  <td colSpan={2} className="border border-black p-1 pl-4">
+                    Memo: Pesanan Anggota Berstatus Pending ({summary.transaksi_pending_count || 0} trx — belum masuk Omset/Kas sebelum dikonfirmasi selesai oleh Kasir)
+                  </td>
+                  <td className="border border-black p-1 text-right font-mono font-semibold">{formatRupiah(summary.transaksi_pending_nominal || 0)}</td>
                 </tr>
               </tbody>
             </table>
@@ -1242,11 +1256,17 @@ export function LaporanTransaksi() {
           <div className="space-y-3 flex-1">
             <div className="flex justify-between items-center">
               <div className="flex flex-col">
-                <span className="text-[11px] text-slate-500 font-medium">Kas Masuk Likuid</span>
-                <span className="text-[9px] text-slate-400">Tunai, E-Wallet, QRIS, Transfer</span>
+                <span className="text-[11px] text-slate-500 font-medium">Kas Masuk Likuid (Selesai)</span>
+                <span className="text-[9px] text-slate-400">Tunai, QRIS, Transfer & Pelunasan Hutang</span>
               </div>
               <span className="text-xs font-bold text-indigo-600">{formatRupiah(kasLikuid)}</span>
             </div>
+            {(summary.pelunasan_hutang_masuk || 0) > 0 && (
+              <div className="flex justify-between items-center pl-2 border-l-2 border-indigo-200 dark:border-indigo-800">
+                <span className="text-[10px] text-slate-500">• Termasuk Pelunasan Hutang</span>
+                <span className="text-[11px] font-semibold text-indigo-600">{formatRupiah(summary.pelunasan_hutang_masuk || 0)}</span>
+              </div>
+            )}
             <div className="flex justify-between items-center">
               <div className="flex flex-col">
                 <span className="text-[11px] text-rose-500 font-medium">(-) Pembelian Inventaris / Restock</span>
@@ -1261,6 +1281,15 @@ export function LaporanTransaksi() {
               </div>
               <span className="text-xs font-bold text-amber-600">({formatRupiah(summary.total_beban_operasional)})</span>
             </div>
+            {(summary.tarik_tunai_keluar || 0) > 0 && (
+              <div className="flex justify-between items-center">
+                <div className="flex flex-col">
+                  <span className="text-[11px] text-rose-500 font-medium">(-) Pencairan Tarik Tunai</span>
+                  <span className="text-[9px] text-slate-400">Kas keluar pencairan SHU / Saldo</span>
+                </div>
+                <span className="text-xs font-bold text-rose-600">({formatRupiah(summary.tarik_tunai_keluar || 0)})</span>
+              </div>
+            )}
           </div>
           
           <div className="mt-4 pt-3 border-t border-slate-200 dark:border-zinc-800 flex justify-between items-center">
@@ -1280,7 +1309,7 @@ export function LaporanTransaksi() {
             <h3 className="font-bold text-xs uppercase tracking-wider text-slate-700 dark:text-slate-300">3. Aset & Modal Kerja</h3>
           </div>
           
-          <div className="space-y-4 flex-1">
+          <div className="space-y-3 flex-1">
             <div className="bg-slate-50 dark:bg-zinc-800 p-3 rounded-xl">
               <div className="flex justify-between items-center mb-1">
                 <span className="text-[11px] text-slate-500 font-bold uppercase">Estimasi Nilai Persediaan</span>
@@ -1295,6 +1324,37 @@ export function LaporanTransaksi() {
               </div>
               <span className="text-sm font-black text-rose-700 dark:text-rose-400">{formatRupiah(summary.total_hpp)}</span>
               <p className="text-[9px] text-rose-600/70 mt-1 leading-tight">Estimasi kas yang harus disiapkan untuk memutar/membeli kembali barang yang telah terjual pada periode ini (sama dengan HPP).</p>
+            </div>
+
+            <div className={`p-3 rounded-xl border ${
+              (summary.transaksi_pending_count || 0) > 0
+                ? 'bg-amber-50 dark:bg-amber-950/25 border-amber-300 dark:border-amber-800/60'
+                : 'bg-slate-50 dark:bg-zinc-800 border-slate-200/70 dark:border-zinc-700/60'
+            }`}>
+              <div className="flex justify-between items-center mb-1">
+                <span className={`text-[11px] font-bold uppercase ${
+                  (summary.transaksi_pending_count || 0) > 0
+                    ? 'text-amber-800 dark:text-amber-300'
+                    : 'text-slate-500'
+                }`}>
+                  Pesanan Pending ({summary.transaksi_pending_count || 0} trx)
+                </span>
+                {(summary.transaksi_pending_count || 0) > 0 && (
+                  <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-amber-200/80 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200">
+                    Menunggu Kasir
+                  </span>
+                )}
+              </div>
+              <span className={`text-sm font-black ${
+                (summary.transaksi_pending_count || 0) > 0
+                  ? 'text-amber-700 dark:text-amber-400'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}>
+                {formatRupiah(summary.transaksi_pending_nominal || 0)}
+              </span>
+              <p className="text-[9px] text-slate-500 dark:text-slate-400 mt-1 leading-tight">
+                Dipisahkan dari perhitungan Omset, Laba, & Kas sampai pesanan dikonfirmasi selesai oleh Kasir.
+              </p>
             </div>
           </div>
         </div>

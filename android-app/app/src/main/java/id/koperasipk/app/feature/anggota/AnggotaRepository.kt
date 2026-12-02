@@ -168,6 +168,7 @@ class NetworkAnggotaRepository(
                             BarangAnggotaDto(
                                 barangId = it.barangId,
                                 namaBarang = it.namaBarang,
+                                gambar = it.gambar,
                                 stok = it.stok,
                                 hargaJual = it.hargaJual,
                                 harga = it.hargaJual,

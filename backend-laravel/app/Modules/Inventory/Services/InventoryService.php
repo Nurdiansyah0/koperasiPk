@@ -16,7 +16,7 @@ class InventoryService
 
     public function getAvailableBarang()
     {
-        return Barang::select('barang_id', 'nama_barang', 'stok', 'harga_jual')
+        return Barang::select('barang_id', 'nama_barang', 'gambar', 'stok', 'harga_jual')
             ->where('stok', '>', 0)
             ->get();
     }

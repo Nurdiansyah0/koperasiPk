@@ -484,7 +484,7 @@ private fun BarangItemCard(
     val marginPerPcs = item.keuntungan ?: (item.hargaJual - item.hargaModal)
     val needsRefill = item.isTokoUnderPkm && item.effectiveStokGudang > 0
     val isGudangOos = item.isTokoUnderPkm && item.effectiveStokGudang <= 0
-    val thumbnail = remember(item.gambar) { BarangImageHelper.decodeDataUriToImageBitmap(item.gambar) }
+    val thumbnail = BarangImageHelper.rememberBarangImageBitmap(item.gambar)
 
     AdminSurfaceCard {
         Column(

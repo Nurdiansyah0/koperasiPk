@@ -76,7 +76,9 @@ class AnggotaViewModelsTest {
 
     @Test
     fun `belanja observes search query, adds bundle, and guards checkout double submit`() = runTest {
-        val item1 = CachedBarangEntity(barangId = 53, namaBarang = "Kopi", stok = 10, stokToko = 10, hargaJual = 3500.0)
+        val dtoImg = BarangAnggotaDto(barangId = 53, namaBarang = "Kopi", gambar = "data:image/jpeg;base64,kopi", stok = 10, hargaJual = 3500.0)
+        val item1 = dtoImg.toCachedEntity()
+        assertEquals("data:image/jpeg;base64,kopi", item1.gambar)
         val item2 = CachedBarangEntity(barangId = 57, namaBarang = "Gula", stok = 2, stokToko = 2, hargaJual = 500.0)
         val gate = CompletableDeferred<ApiResult<SimpanTransaksiResponse>>()
 
@@ -117,6 +119,7 @@ class AnggotaViewModelsTest {
 
         vm.onEvent(BelanjaEvent.AddPaket(vm.uiState.value.paketList.first()))
         assertEquals(2, vm.uiState.value.cartItems.size)
+        assertEquals("data:image/jpeg;base64,kopi", vm.uiState.value.cartItems.first { it.barangId == 53 }.gambar)
         assertEquals(4000.0, vm.uiState.value.cartEstimatedTotal, 0.001)
 
         vm.onEvent(BelanjaEvent.SubmitCheckout)

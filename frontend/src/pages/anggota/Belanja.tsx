@@ -7,6 +7,7 @@ import { formatRupiah } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
+import { ProductImage } from '@/components/ui/ProductImage'
 import {
   Wallet,
   ShoppingCart,
@@ -444,11 +445,23 @@ export function BelanjaPage() {
                 >
                   <CardContent className="p-3.5 flex flex-col justify-between h-full gap-2 relative">
                     {barang.stok <= 2 && (
-                      <span className="absolute top-2 right-2 bg-amber-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full flex items-center gap-1 shadow-xs">
+                      <span className="absolute top-2 right-2 bg-amber-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full flex items-center gap-1 shadow-xs z-10">
                         <AlertTriangle className="w-2.5 h-2.5" /> Sisa {barang.stok}
                       </span>
                     )}
                     <div>
+                      <ProductImage
+                        src={barang.gambar}
+                        alt={barang.nama_barang}
+                        className={`w-full h-24 rounded-xl mb-2 transition-colors ${
+                          barang.stok <= 2
+                            ? 'bg-amber-100/50 dark:bg-amber-900/30'
+                            : 'bg-blue-50/50 dark:bg-slate-800 group-hover:bg-blue-100/60'
+                        }`}
+                        fallbackIcon={
+                          <ShoppingCart className={`w-7 h-7 ${barang.stok <= 2 ? 'text-amber-500' : 'text-blue-600 dark:text-blue-400'}`} />
+                        }
+                      />
                       <span className="text-[10px] font-mono text-slate-400">#{barang.barang_id}</span>
                       <h3 className="font-bold text-sm text-slate-800 dark:text-slate-200 leading-tight mt-0.5 line-clamp-2">{barang.nama_barang}</h3>
                     </div>
@@ -523,7 +536,13 @@ export function BelanjaPage() {
               </div>
             ) : (
               cart.map(item => (
-                <div key={item.barang_id} className="flex justify-between items-center bg-slate-50 dark:bg-slate-800/50 p-2.5 rounded-xl border border-slate-100 dark:border-slate-700">
+                <div key={item.barang_id} className="flex justify-between items-center gap-2.5 bg-slate-50 dark:bg-slate-800/50 p-2.5 rounded-xl border border-slate-100 dark:border-slate-700">
+                  <ProductImage
+                    src={item.gambar}
+                    alt={item.nama_barang}
+                    className="w-10 h-10 rounded-lg shrink-0 bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700"
+                    fallbackIcon={<ShoppingCart className="w-4 h-4 text-blue-500" />}
+                  />
                   <div className="flex-1 min-w-0">
                     <p className="text-xs sm:text-sm font-semibold truncate text-slate-800 dark:text-slate-200">{item.nama_barang}</p>
                     <p className="text-xs text-blue-600 font-bold">{formatRupiah((item.harga ?? item.harga_jual ?? 0) * item.qty)}</p>

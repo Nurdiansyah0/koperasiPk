@@ -108,6 +108,7 @@ type DashboardKasirDTO struct {
 type BarangKasirDTO struct {
 	BarangID  int      `json:"barang_id"`
 	Nama      string   `json:"nama_barang"`
+	Gambar    *string  `json:"gambar,omitempty"`
 	HargaJual float64  `json:"harga_jual"`
 	Harga     *float64 `json:"harga,omitempty"`
 	Stok      int      `json:"stok"`

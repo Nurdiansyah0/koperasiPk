@@ -69,7 +69,7 @@ class AnggotaController extends Controller
 
     public function getDataBarangBelanja(Request $request)
     {
-        $barang = Barang::select('barang_id', 'nama_barang', 'stok_toko as stok', 'harga_jual')
+        $barang = Barang::select('barang_id', 'nama_barang', 'gambar', 'stok_toko as stok', 'harga_jual')
             ->where('stok_toko', '>', 0)
             ->get();
 
@@ -110,6 +110,7 @@ class AnggotaController extends Controller
                 $items[] = [
                     'barang_id' => $barangId,
                     'nama_barang' => $namaBarang,
+                    'gambar' => $barang ? $barang->gambar : null,
                     'jumlah' => $qty,
                     'qty' => $qty,
                     'harga_satuan' => $hargaSatuan,

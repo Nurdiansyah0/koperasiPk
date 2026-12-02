@@ -10,6 +10,7 @@ import id.koperasipk.app.feature.kasir.data.PaketBelanjaDto
 data class PosCartItem(
     val barangId: Int,
     val namaBarang: String,
+    val gambar: String? = null,
     val hargaSatuan: Double,
     val stokTersedia: Int,
     val qty: Int,

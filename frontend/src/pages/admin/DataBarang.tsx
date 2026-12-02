@@ -3,17 +3,18 @@ import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { adminService } from '@/services/adminService'
 import { Barang } from '@/types'
-import { formatRupiah } from '@/lib/utils'
+import { formatRupiah, compressImageFileToDataUri } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Modal } from '@/components/ui/Modal'
 import { Input } from '@/components/ui/Input'
 import { InputRupiah } from '@/components/ui/InputRupiah'
+import { ProductImage } from '@/components/ui/ProductImage'
 import {
   Plus, Edit, Trash2, ShoppingCart, History,
   Search, Box, Store, Warehouse, ArrowRightLeft,
   Zap, AlertTriangle, AlertCircle, Calendar,
-  CheckSquare, Square, Copy, Check, Printer, ExternalLink
+  CheckSquare, Square, Copy, Check, Printer, ExternalLink, Camera, ImagePlus, X
 } from 'lucide-react'
 
 const ITEMS_PER_PAGE = 12
@@ -605,9 +606,17 @@ export function DataBarang() {
                   
                   {/* Item Info */}
                   <div>
-                    <h4 className="font-extrabold text-sm text-slate-900 dark:text-slate-100 mb-2 leading-snug line-clamp-2">
-                      {item.nama_barang}
-                    </h4>
+                    <div className="flex items-start gap-2.5 mb-2">
+                      <ProductImage
+                        src={item.gambar}
+                        alt={item.nama_barang}
+                        className="w-12 h-12 rounded-xl shrink-0 bg-slate-100 dark:bg-zinc-800 border border-slate-200/70 dark:border-zinc-700"
+                        fallbackIcon={<Box className="w-5 h-5 text-slate-400" />}
+                      />
+                      <h4 className="font-extrabold text-sm text-slate-900 dark:text-slate-100 leading-snug line-clamp-2 pt-0.5">
+                        {item.nama_barang}
+                      </h4>
+                    </div>
                     
                     {/* 2-Tier Stock Breakdown with Expiry Dates */}
                     <div className="p-2.5 bg-slate-50 dark:bg-zinc-800/70 rounded-2xl border border-slate-100 dark:border-zinc-700/60 space-y-2 mb-2.5">
@@ -1097,6 +1106,73 @@ export function DataBarang() {
       {/* MODAL CRUD BARANG */}
       <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title={isEditing ? 'Edit Barang & Expired' : 'Tambah Barang & Expired'}>
         <form onSubmit={handleSubmit} className="space-y-3.5">
+          {/* Foto Barang (Kamera / Galeri) */}
+          <div className="p-3 bg-slate-50 dark:bg-zinc-800 rounded-2xl border border-slate-100 dark:border-zinc-700 flex items-center gap-3">
+            <ProductImage
+              src={formData.gambar}
+              alt={formData.nama_barang || 'Foto Barang'}
+              className="w-16 h-16 rounded-xl shrink-0 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700"
+              fallbackIcon={<Box className="w-6 h-6 text-slate-400" />}
+            />
+            <div className="flex-1 space-y-1.5">
+              <span className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                Foto Produk (Opsional)
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <label className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors">
+                  <ImagePlus className="w-3.5 h-3.5" />
+                  <span>Galeri</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async e => {
+                      const file = e.target.files?.[0]
+                      e.target.value = ''
+                      if (!file) return
+                      try {
+                        const compressed = await compressImageFileToDataUri(file)
+                        setFormData(prev => ({ ...prev, gambar: compressed }))
+                      } catch {
+                        toast.error('Gagal memproses foto barang')
+                      }
+                    }}
+                  />
+                </label>
+                <label className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-200 dark:bg-zinc-700 hover:bg-slate-300 text-slate-800 dark:text-slate-100 text-xs font-bold transition-colors">
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>Kamera</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="hidden"
+                    onChange={async e => {
+                      const file = e.target.files?.[0]
+                      e.target.value = ''
+                      if (!file) return
+                      try {
+                        const compressed = await compressImageFileToDataUri(file)
+                        setFormData(prev => ({ ...prev, gambar: compressed }))
+                      } catch {
+                        toast.error('Gagal memproses foto barang')
+                      }
+                    }}
+                  />
+                </label>
+                {formData.gambar && (
+                  <button
+                    type="button"
+                    onClick={() => setFormData(prev => ({ ...prev, gambar: isEditing ? '' : null }))}
+                    className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-bold transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5" /> Hapus
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
           <Input label="Nama Barang" value={formData.nama_barang || ''} onChange={e => setFormData({ ...formData, nama_barang: e.target.value })} required />
           <div className="grid grid-cols-2 gap-3">
             <InputRupiah label="Harga Modal" value={formData.harga_modal ?? ''} onChange={val => setFormData({ ...formData, harga_modal: val === '' ? '' as any : Number(val) })} required />

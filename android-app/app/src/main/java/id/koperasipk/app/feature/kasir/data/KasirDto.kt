@@ -93,6 +93,7 @@ data class BarangKasirDto(
     @Serializable(with = FlexibleIntSerializer::class)
     @SerialName("barang_id") val barangId: Int = 0,
     @SerialName("nama_barang") val namaBarang: String = "",
+    val gambar: String? = null,
     @Serializable(with = FlexibleDoubleSerializer::class)
     @SerialName("harga_jual") val hargaJual: Double = 0.0,
     @Serializable(with = FlexibleNullableDoubleSerializer::class)
@@ -110,6 +111,7 @@ data class PaketBelanjaItemDto(
     @Serializable(with = FlexibleIntSerializer::class)
     @SerialName("barang_id") val barangId: Int = 0,
     @SerialName("nama_barang") val namaBarang: String = "",
+    val gambar: String? = null,
     @Serializable(with = FlexibleIntSerializer::class)
     val jumlah: Int = 0,
     @Serializable(with = FlexibleIntSerializer::class)

@@ -6,6 +6,7 @@ use App\Models\Anggota;
 use App\Models\Barang;
 use App\Models\JabatanAnggota;
 use App\Models\KonversiShu;
+use App\Models\PembayaranHutang;
 use App\Models\PengeluaranOperasional;
 use App\Models\RiwayatRestock;
 use App\Models\SerahTerimaKasir;
@@ -1061,7 +1062,7 @@ class AdminController extends Controller
             $startDateString = $tglAwal ? Carbon::parse($tglAwal)->toDateString() : null;
             $endDateString = $tglAkhir ? Carbon::parse($tglAkhir)->toDateString() : null;
 
-            $q = Transaksi::query()->where('status', '!=', 'batal')->where('status', '!=', 'ditolak');
+            $q = Transaksi::query()->where('status', 'selesai');
 
             if ($startDateTime) {
                 $q->where('created_at', '>=', $startDateTime);
@@ -1088,21 +1089,22 @@ class AdminController extends Controller
                 });
             }
 
-            // Summary Aggregations calculated directly on database
-            $summaryAgg = (clone $q)->selectRaw('
+            // Summary Aggregations calculated directly on database (strictly completed sales)
+            $summaryAgg = (clone $q)->selectRaw("
                 COUNT(*) as total_transaksi,
                 COALESCE(SUM(total_harga), 0) as total_pendapatan,
                 COALESCE(SUM(total_keuntungan), 0) as total_keuntungan,
-                COALESCE(SUM(CASE WHEN metode_pembayaran = "cash" THEN total_harga ELSE 0 END), 0) as total_cash,
-                COALESCE(SUM(CASE WHEN metode_pembayaran = "ewallet" THEN total_harga ELSE 0 END), 0) as total_ewallet,
-                COALESCE(SUM(CASE WHEN metode_pembayaran = "hutang" THEN total_harga ELSE 0 END), 0) as total_hutang,
-                COALESCE(SUM(CASE WHEN metode_pembayaran = "qr" THEN total_harga ELSE 0 END), 0) as total_qr,
-                COALESCE(SUM(CASE WHEN metode_pembayaran = "transfer" THEN total_harga ELSE 0 END), 0) as total_transfer,
+                COALESCE(SUM(CASE WHEN metode_pembayaran IN ('cash', 'tunai') THEN total_harga ELSE 0 END), 0) as total_cash,
+                COALESCE(SUM(CASE WHEN metode_pembayaran = 'ewallet' THEN total_harga ELSE 0 END), 0) as total_ewallet,
+                COALESCE(SUM(CASE WHEN metode_pembayaran = 'hutang' THEN total_harga ELSE 0 END), 0) as total_hutang,
+                COALESCE(SUM(CASE WHEN metode_pembayaran = 'qr' THEN total_harga ELSE 0 END), 0) as total_qr,
+                COALESCE(SUM(CASE WHEN metode_pembayaran = 'transfer' THEN total_harga ELSE 0 END), 0) as total_transfer,
+                COALESCE(SUM(CASE WHEN metode_pembayaran = 'potong_tarik_tunai' THEN total_harga ELSE 0 END), 0) as total_potong_tarik_tunai,
                 COALESCE(SUM(CASE WHEN anggota_id IS NOT NULL THEN total_harga ELSE 0 END), 0) as omset_anggota,
                 COALESCE(SUM(CASE WHEN anggota_id IS NULL THEN total_harga ELSE 0 END), 0) as omset_umum,
                 COALESCE(SUM(CASE WHEN anggota_id IS NOT NULL THEN total_keuntungan ELSE 0 END), 0) as laba_anggota,
                 COALESCE(SUM(CASE WHEN anggota_id IS NULL THEN total_keuntungan ELSE 0 END), 0) as laba_umum
-            ')->first();
+            ")->first();
 
             $totalTransaksi = (int) ($summaryAgg->total_transaksi ?? 0);
             $totalPendapatan = (float) ($summaryAgg->total_pendapatan ?? 0);
@@ -1284,7 +1286,7 @@ class AdminController extends Controller
             // Rekapitulasi Partisipasi Belanja & Hak SHU Seluruh Anggota Koperasi (Sub-Ledger SHU)
             $totalOmsetAnggota = (float) ($summaryAgg->omset_anggota ?? 0);
 
-            $allAnggota = Anggota::select('anggota_id', 'nama_lengkap', 'email', 'saldo', 'hutang')
+            $allAnggota = Anggota::select('anggota_id', 'nama_lengkap', 'email', 'saldo', 'hutang', 'shu')
                 ->orderBy('nama_lengkap', 'asc')
                 ->get();
 
@@ -1380,22 +1382,88 @@ class AdminController extends Controller
                     ];
                 });
 
-            // ── 1. RASIO MANAJEMEN KEUANGAN & KESEHATAN KOPERASI (Permenkop UKM & Financial Ratio Analysis) ──
+            // ── 1. REAL CASH FLOWS, PENDING ORDERS & KESEHATAN KOPERASI ──
+            $qRepay = PembayaranHutang::query()
+                ->where('status', 'approved')
+                ->whereIn('metode_pembayaran', ['cash', 'tunai', 'transfer', 'qr']);
+            if ($startDateTime) {
+                $qRepay->where('created_at', '>=', $startDateTime);
+            }
+            if ($endDateTime) {
+                $qRepay->where('created_at', '<=', $endDateTime);
+            }
+            if ($metode && $metode !== 'all') {
+                if ($metode === 'cash') {
+                    $qRepay->whereIn('metode_pembayaran', ['cash', 'tunai']);
+                } elseif (in_array($metode, ['transfer', 'qr'])) {
+                    $qRepay->where('metode_pembayaran', $metode);
+                } else {
+                    $qRepay->whereRaw('1 = 0');
+                }
+            }
+            $pelunasanHutangMasuk = (float) $qRepay->sum('nominal');
+
+            $qTarik = TarikTunai::query()->whereIn('status', ['completed', 'approved']);
+            if ($startDateTime) {
+                $qTarik->whereRaw('COALESCE(approved_at, created_at) >= ?', [$startDateTime]);
+            }
+            if ($endDateTime) {
+                $qTarik->whereRaw('COALESCE(approved_at, created_at) <= ?', [$endDateTime]);
+            }
+            if ($metode && $metode !== 'all' && ! in_array($metode, ['cash', 'transfer', 'qr'])) {
+                $qTarik->whereRaw('1 = 0');
+            }
+            $tarikTunaiKeluar = (float) $qTarik->sum('nominal');
+
+            $totalSaldoAnggota = 0.0;
+            $totalShuAnggota = 0.0;
+            $totalPiutangBeredar = 0.0;
+            $jaminanPerAnggota = 0.0;
+            foreach ($allAnggota as $a) {
+                $s = (float) ($a->saldo ?? 0);
+                $sh = (float) ($a->shu ?? 0);
+                $h = (float) ($a->hutang ?? 0);
+                $totalSaldoAnggota += $s;
+                $totalShuAnggota += $sh;
+                $totalPiutangBeredar += $h;
+                if ($h > 0) {
+                    $hakAnggota = max(0.0, $s + $sh);
+                    $jaminanPerAnggota += min($h, $hakAnggota);
+                }
+            }
+            $piutangTanpaJaminan = max(0.0, $totalPiutangBeredar - $jaminanPerAnggota);
+
+            $pendingAgg = Transaksi::query()
+                ->where('status', 'pending')
+                ->selectRaw('COUNT(*) as pending_count, COALESCE(SUM(total_harga), 0) as pending_nominal')
+                ->first();
+            $transaksiPendingCount = (int) ($pendingAgg->pending_count ?? 0);
+            $transaksiPendingNominal = (float) ($pendingAgg->pending_nominal ?? 0);
+
+            $penopangRasio = $inventoryValue + $jaminanPerAnggota;
+            $rasioEksposurPiutang = 0.0;
+            if ($totalPiutangBeredar > 0) {
+                $rasioEksposurPiutang = $penopangRasio > 0
+                    ? round(($totalPiutangBeredar / $penopangRasio) * 100.0, 2)
+                    : 100.0;
+            }
+
             $totalSeluruhAnggota = $allAnggota->count();
             $jumlahAnggotaAktif = $rekapAnggota->where('total_belanja', '>', 0)->count();
             $rasioPartisipasiAnggota = $totalSeluruhAnggota > 0
                 ? round(($jumlahAnggotaAktif / $totalSeluruhAnggota) * 100, 1)
                 : 0;
 
-            $kasLikuidMasuk = (float) (($summaryAgg->total_cash ?? 0) + ($summaryAgg->total_ewallet ?? 0) + ($summaryAgg->total_qr ?? 0) + ($summaryAgg->total_transfer ?? 0));
+            $kasPenjualanRiil = (float) (($summaryAgg->total_cash ?? 0) + ($summaryAgg->total_qr ?? 0) + ($summaryAgg->total_transfer ?? 0));
+            $kasLikuidMasuk = $kasPenjualanRiil + $pelunasanHutangMasuk;
             $totalPiutang = (float) ($summaryAgg->total_hutang ?? 0);
 
             // Rasio Piutang terhadap Omset (A/R to Sales Ratio)
             $rasioPiutang = $totalPendapatan > 0 ? round(($totalPiutang / $totalPendapatan) * 100, 1) : 0;
 
-            // Cash Coverage Ratio: Kas Masuk / (Beban OPEX + Piutang)
-            $pembagiKas = $totalBebanOperasional + $totalPiutang;
-            $cashCoverageRatio = $pembagiKas > 0 ? round(($kasLikuidMasuk / $pembagiKas) * 100, 1) : 100;
+            // Cash Coverage Ratio: Kas Masuk Riil / (Restock + Beban OPEX + Tarik Tunai)
+            $pembagiKas = $totalPembelianInventory + $totalBebanOperasional + $tarikTunaiKeluar;
+            $cashCoverageRatio = $pembagiKas > 0 ? round(($kasLikuidMasuk / $pembagiKas) * 100, 1) : ($kasLikuidMasuk > 0 ? 100.0 : 0.0);
 
             // Gross Profit Margin (GPM) & Net Profit Margin (NPM)
             $gpm = $totalPendapatan > 0 ? round(($totalLabaKotor / $totalPendapatan) * 100, 1) : 0;
@@ -1460,7 +1528,7 @@ class AdminController extends Controller
                     'total_pembelian_inventory' => $totalPembelianInventory, // Cash Outflow
                     'historical_cash_adjustment' => $historicalCashAdjustment, // Explicit correction
                     'estimated_inventory_value' => $inventoryValue, // Assets
-                    'net_cash_flow' => $kasLikuidMasuk - $totalPembelianInventory - $totalBebanOperasional + $historicalCashAdjustment, // Net Cash Flow
+                    'net_cash_flow' => $kasLikuidMasuk - $totalPembelianInventory - $totalBebanOperasional - $tarikTunaiKeluar + $historicalCashAdjustment, // Net Cash Flow
                     'shu_anggota_60' => $shuAnggota60,
                     'shu_cadangan_30' => $shuCadangan30,
                     'shu_pengurus_10' => $shuPengurus10,
@@ -1469,9 +1537,20 @@ class AdminController extends Controller
                     'total_ewallet' => (float) ($summaryAgg->total_ewallet ?? 0),
                     'total_qr' => (float) ($summaryAgg->total_qr ?? 0),
                     'total_transfer' => (float) ($summaryAgg->total_transfer ?? 0),
+                    'total_potong_tarik_tunai' => (float) ($summaryAgg->total_potong_tarik_tunai ?? 0),
+                    'pelunasan_hutang_masuk' => $pelunasanHutangMasuk,
+                    'tarik_tunai_keluar' => $tarikTunaiKeluar,
                     'omset_anggota' => (float) ($summaryAgg->omset_anggota ?? 0),
                     'omset_umum' => (float) ($summaryAgg->omset_umum ?? 0),
                     'avg_transaksi' => $avgTransaksi,
+                    'total_saldo_anggota' => $totalSaldoAnggota,
+                    'total_shu_anggota' => $totalShuAnggota,
+                    'total_piutang_beredar' => $totalPiutangBeredar,
+                    'jaminan_per_anggota' => round($jaminanPerAnggota, 2),
+                    'piutang_tanpa_jaminan' => round($piutangTanpaJaminan, 2),
+                    'transaksi_pending_count' => $transaksiPendingCount,
+                    'transaksi_pending_nominal' => $transaksiPendingNominal,
+                    'rasio_eksposur_piutang_persen' => $rasioEksposurPiutang,
                     'analisis_kesehatan' => $analisisKesehatan,
                 ],
                 'data' => $data,

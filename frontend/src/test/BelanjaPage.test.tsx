@@ -28,7 +28,7 @@ describe('Fitur Belanja Anggota & Paket Genap', () => {
     vi.clearAllMocks()
 
     vi.mocked(anggotaService.getDataBarang).mockResolvedValue([
-      { barang_id: 53, nama_barang: 'Kopi', stok: 10, harga_jual: 3500, harga: 3500 },
+      { barang_id: 53, nama_barang: 'Kopi', gambar: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==', stok: 10, harga_jual: 3500, harga: 3500 },
       { barang_id: 57, nama_barang: 'Gula sachet', stok: 20, harga_jual: 500, harga: 500 },
       { barang_id: 40, nama_barang: 'Indomie Goreng', stok: 15, harga_jual: 4000, harga: 4000 },
     ] as any)
@@ -87,6 +87,16 @@ describe('Fitur Belanja Anggota & Paket Genap', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Total Tagihan:')).toBeInTheDocument()
+    })
+  })
+
+  it('menampilkan foto produk (gambar) pada katalog belanja anggota', async () => {
+    render(<BelanjaPage />)
+
+    await waitFor(() => {
+      const img = screen.getByAltText('Kopi') as HTMLImageElement
+      expect(img).toBeInTheDocument()
+      expect(img.getAttribute('src')).toBe('data:image/jpeg;base64,/9j/4AAQSkZJRg==')
     })
   })
 })

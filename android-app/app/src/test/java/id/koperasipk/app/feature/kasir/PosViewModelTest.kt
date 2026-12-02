@@ -98,7 +98,7 @@ class PosViewModelTest {
         val vm = PosViewModel(repo)
         advanceUntilIdle()
 
-        vm.onEvent(PosEvent.AddBarang(BarangKasirDto(barangId = 1, namaBarang = "Kopi", hargaJual = 3500.0, stok = 5)))
+        vm.onEvent(PosEvent.AddBarang(BarangKasirDto(barangId = 1, namaBarang = "Kopi", gambar = "data:image/jpeg;base64,abc", hargaJual = 3500.0, stok = 5)))
         vm.onEvent(PosEvent.SelectAnggota(AnggotaKasirDto(anggotaId = 7, namaLengkap = "Citra")))
         advanceUntilIdle()
 
@@ -108,5 +108,6 @@ class PosViewModelTest {
             assertEquals(PosEffect.ShowMessage("Gagal: Saldo tidak mencukupi"), awaitItem())
         }
         assertEquals(1, vm.uiState.value.cart.size)
+        assertEquals("data:image/jpeg;base64,abc", vm.uiState.value.cart.first().gambar)
     }
 }

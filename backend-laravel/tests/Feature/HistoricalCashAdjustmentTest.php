@@ -37,6 +37,8 @@ class HistoricalCashAdjustmentTest extends TestCase
         Transaksi::whereIn('transaksi_id', $todayIds)->delete();
         RiwayatRestock::whereDate('created_at', $today)->delete();
         PengeluaranOperasional::whereDate('created_at', $today)->delete();
+        DB::table('pembayaran_hutang')->whereDate('created_at', $today)->delete();
+        DB::table('tarik_tunai')->whereDate('created_at', $today)->delete();
 
         // 1. Create Baseline Transaction
         $barang = Barang::create(['nama_barang'=>'Test Item', 'kategori'=>'Test', 'satuan'=>'pcs',

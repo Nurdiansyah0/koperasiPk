@@ -174,6 +174,7 @@ class PosViewModel(
             currentCart + PosCartItem(
                 barangId = barang.barangId,
                 namaBarang = barang.namaBarang,
+                gambar = barang.gambar,
                 hargaSatuan = barang.effectivePrice,
                 stokTersedia = barang.stok,
                 qty = 1,
@@ -210,6 +211,7 @@ class PosViewModel(
                     PosCartItem(
                         barangId = item.barangId,
                         namaBarang = item.namaBarang,
+                        gambar = catalogItem?.gambar ?: item.gambar,
                         hargaSatuan = catalogItem?.effectivePrice ?: item.hargaSatuan,
                         stokTersedia = available,
                         qty = addQty,

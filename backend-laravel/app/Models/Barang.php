@@ -96,10 +96,12 @@ class Barang extends Model
 
         static::saved(function ($model) {
             \Illuminate\Support\Facades\Cache::forget('kasir_barang_catalog');
+            \Illuminate\Support\Facades\Cache::forget('kasir_barang_catalog_v2');
         });
 
         static::deleted(function ($model) {
             \Illuminate\Support\Facades\Cache::forget('kasir_barang_catalog');
+            \Illuminate\Support\Facades\Cache::forget('kasir_barang_catalog_v2');
         });
 
         static::saving(function ($model) {

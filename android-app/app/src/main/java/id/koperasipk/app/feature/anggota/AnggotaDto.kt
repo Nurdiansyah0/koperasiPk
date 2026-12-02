@@ -68,6 +68,7 @@ data class BarangAnggotaDto(
     @Serializable(with = FlexibleIntSerializer::class)
     @SerialName("barang_id") val barangId: Int = 0,
     @SerialName("nama_barang") val namaBarang: String = "",
+    val gambar: String? = null,
     @Serializable(with = FlexibleIntSerializer::class)
     val stok: Int = 0,
     @Serializable(with = FlexibleDoubleSerializer::class)
@@ -88,6 +89,7 @@ data class BarangAnggotaDto(
         CachedBarangEntity(
             barangId = barangId,
             namaBarang = namaBarang,
+            gambar = gambar,
             kategori = kategori,
             stok = stok,
             stokToko = stok,
@@ -133,6 +135,7 @@ data class PaketBelanjaItemDto(
     @Serializable(with = FlexibleIntSerializer::class)
     @SerialName("barang_id") val barangId: Int = 0,
     @SerialName("nama_barang") val namaBarang: String = "",
+    val gambar: String? = null,
     @Serializable(with = FlexibleIntSerializer::class)
     val jumlah: Int = 0,
     @Serializable(with = FlexibleIntSerializer::class)

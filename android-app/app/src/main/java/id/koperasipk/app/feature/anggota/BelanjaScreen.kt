@@ -1,6 +1,7 @@
 package id.koperasipk.app.feature.anggota
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -65,6 +66,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontFamily
@@ -89,6 +91,7 @@ import id.koperasipk.app.core.designsystem.LoadingState
 import id.koperasipk.app.core.designsystem.SectionHeader
 import id.koperasipk.app.core.designsystem.StatusBadge
 import id.koperasipk.app.core.designsystem.StickyCartBar
+import id.koperasipk.app.feature.admin.barang.BarangImageHelper
 
 @Composable
 fun BelanjaScreen(
@@ -553,6 +556,7 @@ private fun BarangCarouselCard(
     val formattedPrice = remember(item.hargaJual) {
         CurrencyFormatter.format(item.hargaJual)
     }
+    val thumbnail = BarangImageHelper.rememberBarangImageBitmap(item.gambar)
     val cardShape = RoundedCornerShape(14.dp)
 
     Column(
@@ -574,17 +578,26 @@ private fun BarangCarouselCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp)
+                .height(68.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.60f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = Icons.Rounded.ShoppingBag,
-                contentDescription = item.namaBarang,
-                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
-                modifier = Modifier.size(24.dp),
-            )
+            if (thumbnail != null) {
+                Image(
+                    bitmap = thumbnail,
+                    contentDescription = item.namaBarang,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.ShoppingBag,
+                    contentDescription = item.namaBarang,
+                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
+                    modifier = Modifier.size(24.dp),
+                )
+            }
             if (qtyInCart > 0) {
                 Box(
                     modifier = Modifier
@@ -782,6 +795,7 @@ private fun BarangCatalogItemCard(
     compact: Boolean = false,
 ) {
     val isLowStock = item.stok <= 2
+    val thumbnail = BarangImageHelper.rememberBarangImageBitmap(item.gambar)
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(if (compact) 12.dp else 16.dp),
@@ -798,10 +812,33 @@ private fun BarangCatalogItemCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = if (compact) 12.dp else 14.dp, vertical = if (compact) 8.dp else 14.dp),
+                .padding(horizontal = if (compact) 12.dp else 14.dp, vertical = if (compact) 8.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp),
         ) {
+            Box(
+                modifier = Modifier
+                    .size(if (compact) 46.dp else 60.dp)
+                    .clip(RoundedCornerShape(if (compact) 10.dp else 12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.60f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (thumbnail != null) {
+                    Image(
+                        bitmap = thumbnail,
+                        contentDescription = item.namaBarang,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.ShoppingBag,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
+                        modifier = Modifier.size(if (compact) 20.dp else 26.dp),
+                    )
+                }
+            }
             Column(modifier = Modifier.weight(1f)) {
                 if (compact) {
                     Text(
@@ -927,6 +964,7 @@ private fun CartCheckoutSheetContent(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             state.cartItems.forEach { item ->
+                val cartThumb = BarangImageHelper.rememberBarangImageBitmap(item.gambar)
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant,
@@ -936,7 +974,31 @@ private fun CartCheckoutSheetContent(
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surface),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (cartThumb != null) {
+                                Image(
+                                    bitmap = cartThumb,
+                                    contentDescription = item.namaBarang,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.ShoppingBag,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = item.namaBarang,

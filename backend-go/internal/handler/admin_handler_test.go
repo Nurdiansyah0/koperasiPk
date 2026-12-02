@@ -285,7 +285,7 @@ func TestAdminAuthorizationGuard(t *testing.T) {
 }
 
 func TestAdminInventoryOpnamePkmEndpoints(t *testing.T) {
-	r, _ := setupAdminTestRouter(t)
+	r, db := setupAdminTestRouter(t)
 
 	// Dashboard
 	w := doReq(t, r, "GET", "/admin/dashboard-stats", nil)
@@ -322,6 +322,36 @@ func TestAdminInventoryOpnamePkmEndpoints(t *testing.T) {
 	wList := doReq(t, r, "GET", "/admin/barang", nil)
 	if wList.Code != 200 || !strings.Contains(wList.Body.String(), sampleImg) {
 		t.Fatalf("expected gambar in /admin/barang response, got %d %s", wList.Code, wList.Body.String())
+	}
+
+	kasirItems, err := repository.NewKasirRepo(db).GetDataBarang()
+	if err != nil {
+		t.Fatalf("KasirRepo.GetDataBarang failed: %v", err)
+	}
+	foundKasirImg := false
+	for _, it := range kasirItems {
+		if it.Nama == "Kopi Sachet" && it.Gambar != nil && *it.Gambar == sampleImg {
+			foundKasirImg = true
+			break
+		}
+	}
+	if !foundKasirImg {
+		t.Fatalf("expected Gambar in KasirRepo.GetDataBarang, got %+v", kasirItems)
+	}
+
+	anggotaItems, err := repository.NewAnggotaRepo(db).GetBarang()
+	if err != nil {
+		t.Fatalf("AnggotaRepo.GetBarang failed: %v", err)
+	}
+	foundAnggotaImg := false
+	for _, it := range anggotaItems {
+		if it.NamaBarang == "Kopi Sachet" && it.Gambar != nil && *it.Gambar == sampleImg {
+			foundAnggotaImg = true
+			break
+		}
+	}
+	if !foundAnggotaImg {
+		t.Fatalf("expected Gambar in AnggotaRepo.GetBarang, got %+v", anggotaItems)
 	}
 
 	if w := doReq(t, r, "POST", "/admin/update-barang", map[string]any{

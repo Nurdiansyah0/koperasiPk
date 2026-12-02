@@ -105,6 +105,7 @@ type HistoriTransaksiResponse struct {
 type BarangAnggotaDTO struct {
 	BarangID               int      `json:"barang_id"`
 	NamaBarang             string   `json:"nama_barang"`
+	Gambar                 *string  `json:"gambar,omitempty"`
 	Stok                   int      `json:"stok"`
 	HargaJual              float64  `json:"harga_jual"`
 	Harga                  *float64 `json:"harga,omitempty"`
@@ -127,6 +128,7 @@ type AnggotaBarangResponse struct {
 type PaketItemDTO struct {
 	BarangID     int     `json:"barang_id"`
 	NamaBarang   string  `json:"nama_barang"`
+	Gambar       *string `json:"gambar,omitempty"`
 	Jumlah       int     `json:"jumlah"`
 	Qty          int     `json:"qty"`
 	HargaSatuan  float64 `json:"harga_satuan"`

@@ -551,6 +551,7 @@ private fun CachedBarangEntity.toKasirBarangDto(): BarangKasirDto =
     BarangKasirDto(
         barangId = barangId,
         namaBarang = namaBarang,
+        gambar = gambar,
         hargaJual = hargaJual,
         harga = hargaJual,
         stok = if (stokToko > 0) stokToko else stok,

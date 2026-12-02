@@ -19,6 +19,7 @@ type KasirRepo struct {
 }
 
 func NewKasirRepo(db *sqlx.DB) *KasirRepo {
+	ensureBarangGambarColumnDB(db)
 	return &KasirRepo{db: db}
 }
 
@@ -394,13 +395,14 @@ func (r *KasirRepo) GetDataBarang() ([]model.BarangKasirDTO, error) {
 	type Row struct {
 		BarangID  int     `db:"barang_id"`
 		Nama      string  `db:"nama_barang"`
+		Gambar    *string `db:"gambar"`
 		StokToko  int     `db:"stok_toko"`
 		HargaJual float64 `db:"harga_jual"`
 	}
 
 	var rows []Row
 	err := r.db.SelectContext(ctx, &rows, `
-		SELECT barang_id, COALESCE(nama_barang, '') as nama_barang, stok_toko, COALESCE(harga_jual, 0) as harga_jual
+		SELECT barang_id, COALESCE(nama_barang, '') as nama_barang, gambar, stok_toko, COALESCE(harga_jual, 0) as harga_jual
 		FROM barang
 		ORDER BY CASE WHEN stok_toko > 0 THEN 0 ELSE 1 END, nama_barang ASC
 	`)
@@ -414,6 +416,7 @@ func (r *KasirRepo) GetDataBarang() ([]model.BarangKasirDTO, error) {
 		list = append(list, model.BarangKasirDTO{
 			BarangID:  row.BarangID,
 			Nama:      row.Nama,
+			Gambar:    row.Gambar,
 			Stok:      row.StokToko,
 			HargaJual: h,
 			Harga:     &h,

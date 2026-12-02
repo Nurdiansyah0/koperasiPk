@@ -221,6 +221,7 @@ class ExternalApiController extends Controller
             return [
                 'barang_id' => $b->barang_id,
                 'nama_barang' => $b->nama_barang,
+                'gambar' => $b->gambar,
                 'harga_jual' => (float) $b->harga_jual,
                 'harga_modal' => (float) ($b->harga_modal ?? 0),
                 'keuntungan' => (float) ($b->keuntungan ?? 0),

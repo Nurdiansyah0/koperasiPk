@@ -92,6 +92,19 @@ class AdminSopAuditTest extends TestCase
         $this->assertEquals(50, $created->stok);
         $this->assertEquals($sampleImg, $created->gambar);
 
+        // Verify Kasir & Anggota catalog endpoints also expose gambar
+        $resKasirCatalog = $this->authGet('/laravel/api/kasir/barang-belanja');
+        $resKasirCatalog->assertStatus(200)->assertJson(['success' => true]);
+        $kasirItem = collect($resKasirCatalog->json('data'))->firstWhere('barang_id', $created->barang_id);
+        $this->assertNotNull($kasirItem);
+        $this->assertEquals($sampleImg, $kasirItem['gambar'] ?? null);
+
+        $resAnggotaCatalog = $this->authGet('/laravel/api/anggota/barang');
+        $resAnggotaCatalog->assertStatus(200)->assertJson(['success' => true]);
+        $anggotaItem = collect($resAnggotaCatalog->json('data'))->firstWhere('barang_id', $created->barang_id);
+        $this->assertNotNull($anggotaItem);
+        $this->assertEquals($sampleImg, $anggotaItem['gambar'] ?? null);
+
         // 3. Update Barang
         $resUpdate = $this->authPost('/laravel/api/admin/update-barang', [
             'barang_id' => $created->barang_id,
@@ -104,6 +117,11 @@ class AdminSopAuditTest extends TestCase
         $resUpdate->assertStatus(200)->assertJson(['success' => true]);
         $created->refresh();
         $this->assertNull($created->gambar);
+
+        // Verify Kasir catalog cache invalidated after photo removal
+        $resKasirAfterUpdate = $this->authGet('/laravel/api/kasir/barang-belanja');
+        $kasirUpdatedItem = collect($resKasirAfterUpdate->json('data'))->firstWhere('barang_id', $created->barang_id);
+        $this->assertNull($kasirUpdatedItem['gambar'] ?? null);
 
         // 4. Hapus Barang
         $resDel = $this->authPost('/laravel/api/admin/hapus-barang', [
@@ -381,13 +399,36 @@ class AdminSopAuditTest extends TestCase
     #[Test]
     public function audit_10_laporan_transaksi_and_tarik_tunai()
     {
-        // 1. Laporan Transaksi
+        // 1. Laporan Transaksi (verify pending excluded from omset & exposed in transaksi_pending_*)
+        $baselineRes = $this->authPost('/laravel/api/admin/laporan-transaksi', [
+            'tanggal_awal' => Carbon::today()->subDays(7)->toDateString(),
+            'tanggal_akhir' => Carbon::today()->toDateString(),
+        ]);
+        $baselineRes->assertStatus(200)->assertJson(['success' => true]);
+        $baseOmset = (float) $baselineRes->json('summary.total_pendapatan');
+        $basePendingCnt = (int) $baselineRes->json('summary.transaksi_pending_count');
+        $basePendingNom = (float) $baselineRes->json('summary.transaksi_pending_nominal');
+
+        $pendingTrx = Transaksi::create([
+            'anggota_id' => $this->anggota->anggota_id,
+            'kasir_id' => null,
+            'total_harga' => 17500,
+            'total_keuntungan' => 3500,
+            'metode_pembayaran' => 'cash',
+            'status' => 'pending',
+        ]);
+
         $resTrx = $this->authPost('/laravel/api/admin/laporan-transaksi', [
             'tanggal_awal' => Carbon::today()->subDays(7)->toDateString(),
             'tanggal_akhir' => Carbon::today()->toDateString(),
         ]);
         $resTrx->assertStatus(200)->assertJson(['success' => true]);
         $this->assertArrayHasKey('breakdown_pembayaran', $resTrx->json());
+        $this->assertEquals($baseOmset, (float) $resTrx->json('summary.total_pendapatan'));
+        $this->assertEquals($basePendingCnt + 1, (int) $resTrx->json('summary.transaksi_pending_count'));
+        $this->assertEquals($basePendingNom + 17500, (float) $resTrx->json('summary.transaksi_pending_nominal'));
+
+        $pendingTrx->delete();
 
         // 2. Laporan Tarik Tunai
         $resTarik = $this->authGet('/laravel/api/admin/laporan-tarik-tunai');

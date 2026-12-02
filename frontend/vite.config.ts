@@ -46,7 +46,7 @@ export default defineConfig({
               (url.pathname.includes('/barang') || url.pathname.includes('/paket-belanja')),
             handler: 'NetworkFirst',
             options: {
-              cacheName: 'catalog-cache',
+              cacheName: 'catalog-cache-v2',
               expiration: {
                 maxEntries: 50,
                 maxAgeSeconds: 60 * 5,

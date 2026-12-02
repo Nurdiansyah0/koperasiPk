@@ -579,6 +579,46 @@ private fun LaporanTabContent(
                     RingkasanPnlHeroCard(summary = summary)
                 }
 
+                if (summary.transaksiPendingCount > 0) {
+                    item(key = "pending_orders_callout") {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color(0xFFFFFBEB),
+                            border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "Pesanan Pending (${summary.transaksiPendingCount} trx)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF92400E),
+                                    )
+                                    Text(
+                                        text = CurrencyFormatter.format(summary.transaksiPendingNominal),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color(0xFFB45309),
+                                    )
+                                }
+                                Text(
+                                    text = "Dipisahkan dari Omset, Laba, & Kas sampai pesanan dikonfirmasi selesai oleh Kasir.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF92400E),
+                                )
+                            }
+                        }
+                    }
+                }
+
                 if (report.transaksiHarian.isNotEmpty()) {
                     item(key = "daily_avg_barchart") {
                         DailyAverageBarChartCard(
@@ -658,6 +698,8 @@ private fun LaporanTabContent(
                             KeyValueRow(
                                 "Pesanan Pending (${summary.transaksiPendingCount} trx)",
                                 CurrencyFormatter.format(summary.transaksiPendingNominal),
+                                valueColor = if (summary.transaksiPendingCount > 0) Color(0xFFD97706) else MaterialTheme.colorScheme.onSurface,
+                                bold = summary.transaksiPendingCount > 0,
                             )
                             KeyValueRow(
                                 "Rasio Eksposur Piutang",

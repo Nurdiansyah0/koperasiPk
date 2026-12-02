@@ -77,17 +77,21 @@ func (r *AdminRepo) ensureMemberExitSchema() {
 	}
 }
 
-func (r *AdminRepo) ensureBarangGambarColumn() {
-	if r.db == nil {
+func ensureBarangGambarColumnDB(db *sqlx.DB) {
+	if db == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if r.isSQLite() {
-		_, _ = r.db.ExecContext(ctx, `ALTER TABLE barang ADD COLUMN gambar TEXT NULL`)
+	if strings.Contains(strings.ToLower(db.DriverName()), "sqlite") {
+		_, _ = db.ExecContext(ctx, `ALTER TABLE barang ADD COLUMN gambar TEXT NULL`)
 	} else {
-		_, _ = r.db.ExecContext(ctx, `ALTER TABLE barang ADD COLUMN gambar LONGTEXT NULL`)
+		_, _ = db.ExecContext(ctx, `ALTER TABLE barang ADD COLUMN gambar LONGTEXT NULL`)
 	}
+}
+
+func (r *AdminRepo) ensureBarangGambarColumn() {
+	ensureBarangGambarColumnDB(r.db)
 }
 
 func (r *AdminRepo) isSQLite() bool {

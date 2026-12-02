@@ -73,6 +73,7 @@ CREATE TABLE `backup_goodtime_transaksi_detail` (
 CREATE TABLE `barang` (
   `barang_id` integer NOT NULL PRIMARY KEY AUTOINCREMENT
 ,  `nama_barang` varchar(100) DEFAULT NULL
+,  `gambar` longtext DEFAULT NULL
 ,  `stok` integer DEFAULT 0
 ,  `stok_toko` integer NOT NULL DEFAULT 0
 ,  `stok_gudang` integer NOT NULL DEFAULT 0

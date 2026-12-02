@@ -6,6 +6,7 @@ import { formatRupiah, formatThousands, parseThousands } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
+import { ProductImage } from '@/components/ui/ProductImage'
 import {
   Wallet,
   ShoppingCart,
@@ -182,6 +183,7 @@ export function TransaksiKasir() {
           newCart.push({
             barang_id: item.barang_id,
             nama_barang: item.nama_barang,
+            gambar: matchedBarang?.gambar ?? item.gambar ?? null,
             harga: item.harga_satuan,
             harga_jual: item.harga_satuan,
             stok: availableStock,
@@ -570,11 +572,16 @@ export function TransaksiKasir() {
                     </span>
                   )}
                   <div>
-                    <div className={`w-full h-20 rounded-xl flex items-center justify-center mb-2 transition-colors ${
-                      barang.stok <= 2 ? 'bg-amber-100/50 dark:bg-amber-900/30' : 'bg-blue-50/50 dark:bg-slate-800 group-hover:bg-blue-100/60'
-                    }`}>
-                      <ShoppingCart className={`w-7 h-7 ${barang.stok <= 2 ? 'text-amber-500' : 'text-blue-600 dark:text-blue-400'}`} />
-                    </div>
+                    <ProductImage
+                      src={barang.gambar}
+                      alt={barang.nama_barang}
+                      className={`w-full h-24 rounded-xl mb-2 transition-colors ${
+                        barang.stok <= 2 ? 'bg-amber-100/50 dark:bg-amber-900/30' : 'bg-blue-50/50 dark:bg-slate-800 group-hover:bg-blue-100/60'
+                      }`}
+                      fallbackIcon={
+                        <ShoppingCart className={`w-7 h-7 ${barang.stok <= 2 ? 'text-amber-500' : 'text-blue-600 dark:text-blue-400'}`} />
+                      }
+                    />
                     <h4 className="font-semibold text-xs sm:text-sm line-clamp-2 text-slate-800 dark:text-slate-200">{barang.nama_barang}</h4>
                   </div>
                   <div>
@@ -641,7 +648,13 @@ export function TransaksiKasir() {
               </div>
             ) : (
               cart.map(item => (
-                <div key={item.barang_id} className="flex justify-between items-center bg-slate-50 dark:bg-slate-800/50 p-2.5 rounded-xl border border-slate-100 dark:border-slate-700">
+                <div key={item.barang_id} className="flex justify-between items-center gap-2.5 bg-slate-50 dark:bg-slate-800/50 p-2.5 rounded-xl border border-slate-100 dark:border-slate-700">
+                  <ProductImage
+                    src={item.gambar}
+                    alt={item.nama_barang}
+                    className="w-10 h-10 rounded-lg shrink-0 bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700"
+                    fallbackIcon={<ShoppingCart className="w-4 h-4 text-blue-500" />}
+                  />
                   <div className="flex-1 min-w-0">
                     <p className="text-xs sm:text-sm font-semibold truncate text-slate-800 dark:text-slate-200">{item.nama_barang}</p>
                     <p className="text-xs text-blue-600 font-bold">{formatRupiah((item.harga ?? item.harga_jual ?? 0) * item.qty)}</p>

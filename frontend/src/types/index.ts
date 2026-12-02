@@ -36,6 +36,7 @@ export interface ApiResponse<T = unknown> {
 export interface Barang {
   barang_id: number
   nama_barang: string
+  gambar?: string | null
   stok: number
   stok_toko?: number
   stok_gudang?: number
@@ -79,6 +80,7 @@ export type BarangKasir = Barang
 export interface PaketBelanjaItem {
   barang_id: number
   nama_barang: string
+  gambar?: string | null
   jumlah: number
   qty: number
   harga_satuan: number
@@ -362,9 +364,20 @@ export interface LaporanTransaksi {
     total_ewallet: number
     total_qr: number
     total_transfer: number
+    total_potong_tarik_tunai?: number
+    pelunasan_hutang_masuk?: number
+    tarik_tunai_keluar?: number
     omset_anggota: number
     omset_umum: number
     avg_transaksi: number
+    total_saldo_anggota?: number
+    total_shu_anggota?: number
+    total_piutang_beredar?: number
+    jaminan_per_anggota?: number
+    piutang_tanpa_jaminan?: number
+    transaksi_pending_count?: number
+    transaksi_pending_nominal?: number
+    rasio_eksposur_piutang_persen?: number
     analisis_kesehatan?: {
       total_anggota_terdaftar: number
       jumlah_anggota_aktif: number

@@ -147,12 +147,13 @@ func buildPaketBelanja(ctx context.Context, db *sqlx.DB, anggotaID *int) ([]mode
 	type barangRow struct {
 		BarangID   int     `db:"barang_id"`
 		NamaBarang string  `db:"nama_barang"`
+		Gambar     *string `db:"gambar"`
 		StokToko   int     `db:"stok_toko"`
 		HargaJual  float64 `db:"harga_jual"`
 	}
 	var rows []barangRow
 	err := db.SelectContext(ctx, &rows, `
-		SELECT barang_id, COALESCE(nama_barang, '') as nama_barang, stok_toko, COALESCE(harga_jual, 0) as harga_jual
+		SELECT barang_id, COALESCE(nama_barang, '') as nama_barang, gambar, stok_toko, COALESCE(harga_jual, 0) as harga_jual
 		FROM barang
 		WHERE stok_toko > 0
 	`)
@@ -176,10 +177,12 @@ func buildPaketBelanja(ctx context.Context, db *sqlx.DB, anggotaID *int) ([]mode
 			}
 			hargaSatuan := def.FallbackHarga
 			namaBarang := def.FallbackNama
+			var gambar *string
 			stokTersedia := 0
 			if ok {
 				hargaSatuan = b.HargaJual
 				namaBarang = b.NamaBarang
+				gambar = b.Gambar
 				stokTersedia = b.StokToko
 			}
 			subtotal := hargaSatuan * float64(def.Jumlah)
@@ -187,6 +190,7 @@ func buildPaketBelanja(ctx context.Context, db *sqlx.DB, anggotaID *int) ([]mode
 			items = append(items, model.PaketItemDTO{
 				BarangID:     def.BarangID,
 				NamaBarang:   namaBarang,
+				Gambar:       gambar,
 				Jumlah:       def.Jumlah,
 				Qty:          def.Jumlah,
 				HargaSatuan:  hargaSatuan,
@@ -289,6 +293,7 @@ type AnggotaRepo struct {
 }
 
 func NewAnggotaRepo(db *sqlx.DB) *AnggotaRepo {
+	ensureBarangGambarColumnDB(db)
 	return &AnggotaRepo{db: db}
 }
 
@@ -540,6 +545,7 @@ func (r *AnggotaRepo) GetBarang() ([]model.BarangAnggotaDTO, error) {
 	type BarangRow struct {
 		BarangID            int     `db:"barang_id"`
 		Nama                string  `db:"nama_barang"`
+		Gambar              *string `db:"gambar"`
 		StokToko            int     `db:"stok_toko"`
 		HargaJual           float64 `db:"harga_jual"`
 		TglKadaluarsaToko   *string `db:"tgl_kadaluarsa_toko"`
@@ -548,7 +554,7 @@ func (r *AnggotaRepo) GetBarang() ([]model.BarangAnggotaDTO, error) {
 
 	var rows []BarangRow
 	err := r.db.SelectContext(ctx, &rows, `
-		SELECT barang_id, COALESCE(nama_barang, '') as nama_barang, stok_toko,
+		SELECT barang_id, COALESCE(nama_barang, '') as nama_barang, gambar, stok_toko,
 		       COALESCE(harga_jual, 0) as harga_jual,
 		       tgl_kadaluarsa_toko, tgl_kadaluarsa_gudang
 		FROM barang
@@ -567,6 +573,7 @@ func (r *AnggotaRepo) GetBarang() ([]model.BarangAnggotaDTO, error) {
 		result = append(result, model.BarangAnggotaDTO{
 			BarangID:               row.BarangID,
 			NamaBarang:             row.Nama,
+			Gambar:                 row.Gambar,
 			Stok:                   row.StokToko,
 			HargaJual:              hJual,
 			Harga:                  &hJual,

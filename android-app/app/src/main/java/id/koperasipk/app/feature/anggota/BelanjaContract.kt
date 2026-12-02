@@ -7,6 +7,7 @@ import id.koperasipk.app.core.database.CachedBarangEntity
 data class CartItemUi(
     val barangId: Int,
     val namaBarang: String,
+    val gambar: String? = null,
     val hargaSatuan: Double,
     val stokTersedia: Int,
     val qty: Int,

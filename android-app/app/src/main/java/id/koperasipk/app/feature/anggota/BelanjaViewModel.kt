@@ -149,6 +149,7 @@ class BelanjaViewModel(
             current + CartItemUi(
                 barangId = barang.barangId,
                 namaBarang = barang.namaBarang,
+                gambar = barang.gambar,
                 hargaSatuan = barang.hargaJual,
                 stokTersedia = barang.stok,
                 qty = 1,
@@ -183,6 +184,7 @@ class BelanjaViewModel(
                     CartItemUi(
                         barangId = bundleItem.barangId,
                         namaBarang = catalog?.namaBarang ?: bundleItem.namaBarang,
+                        gambar = catalog?.gambar ?: bundleItem.gambar,
                         hargaSatuan = price,
                         stokTersedia = maxStock,
                         qty = reqQty.coerceAtMost(maxStock),

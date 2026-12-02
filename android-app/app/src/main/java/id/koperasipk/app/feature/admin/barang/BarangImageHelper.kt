@@ -7,18 +7,39 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
 import android.util.Base64
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.Collections
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Helper utilities for capturing, compressing, and decoding product photos.
+ * Helper utilities for capturing, compressing, caching, and decoding product photos.
  */
 object BarangImageHelper {
+
+    private const val MAX_CACHE_ENTRIES = 80
+
+    private val bitmapCache: MutableMap<String, ImageBitmap> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, ImageBitmap>(MAX_CACHE_ENTRIES, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?): Boolean {
+                return size > MAX_CACHE_ENTRIES
+            }
+        }
+    )
+
+    private fun cacheKeyFor(raw: String): String = "${raw.length}:${raw.hashCode()}"
 
     fun createCameraOutputUri(context: Context): Uri {
         val dir = File(context.cacheDir, "barang_images").apply { mkdirs() }
@@ -85,6 +106,8 @@ object BarangImageHelper {
     fun decodeDataUriToImageBitmap(gambar: String?): ImageBitmap? {
         val raw = gambar?.trim().orEmpty()
         if (raw.isEmpty()) return null
+        val key = cacheKeyFor(raw)
+        bitmapCache.get(key)?.let { return it }
         return try {
             val b64Payload = if (raw.startsWith("data:", ignoreCase = true)) {
                 raw.substringAfter("base64,", missingDelimiterValue = "")
@@ -93,10 +116,29 @@ object BarangImageHelper {
             }
             if (b64Payload.isBlank()) return null
             val bytes = Base64.decode(b64Payload, Base64.DEFAULT)
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()?.also { decoded ->
+                bitmapCache.put(key, decoded)
+            }
         } catch (_: Exception) {
             null
         }
+    }
+
+    @Composable
+    fun rememberBarangImageBitmap(gambar: String?): ImageBitmap? {
+        val raw = remember(gambar) { gambar?.trim().orEmpty() }
+        val key = remember(raw) { if (raw.isEmpty()) "" else cacheKeyFor(raw) }
+        var bitmap by remember(key) {
+            mutableStateOf(if (key.isEmpty()) null else bitmapCache.get(key))
+        }
+        LaunchedEffect(key) {
+            if (key.isNotEmpty() && bitmap == null) {
+                bitmap = withContext(Dispatchers.Default) {
+                    decodeDataUriToImageBitmap(raw)
+                }
+            }
+        }
+        return bitmap
     }
 
     private fun readExifRotation(context: Context, uri: Uri): Float {
