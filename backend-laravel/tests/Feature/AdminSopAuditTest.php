@@ -93,6 +93,7 @@ class AdminSopAuditTest extends TestCase
         $this->assertEquals($sampleImg, $created->gambar);
 
         // Verify Kasir & Anggota catalog endpoints also expose gambar
+        \Illuminate\Support\Facades\Cache::forget('kasir_barang_catalog_v2');
         $resKasirCatalog = $this->authGet('/laravel/api/kasir/barang-belanja');
         $resKasirCatalog->assertStatus(200)->assertJson(['success' => true]);
         $kasirItem = collect($resKasirCatalog->json('data'))->firstWhere('barang_id', $created->barang_id);
