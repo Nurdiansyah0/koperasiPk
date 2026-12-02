@@ -409,8 +409,9 @@ class AdminSopAuditTest extends TestCase
         $basePendingCnt = (int) $baselineRes->json('summary.transaksi_pending_count');
         $basePendingNom = (float) $baselineRes->json('summary.transaksi_pending_nominal');
 
+        $anggota = Anggota::firstOrFail();
         $pendingTrx = Transaksi::create([
-            'anggota_id' => $this->anggota->anggota_id,
+            'anggota_id' => $anggota->anggota_id,
             'kasir_id' => null,
             'total_harga' => 17500,
             'total_keuntungan' => 3500,
