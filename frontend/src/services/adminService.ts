@@ -86,6 +86,20 @@ export const adminService = {
     return data
   },
 
+  getSettlementPreview: async (anggota_id: number) => {
+    const { data } = await api.get(`/laravel/api/admin/anggota/${anggota_id}/settlement-preview`)
+    return data.data
+  },
+
+  prosesAnggotaKeluar: async (payload: {
+    anggota_id: number
+    metode_pencairan: 'CASH' | 'BANK'
+    alasan?: string
+  }): Promise<ApiResponse> => {
+    const { data } = await api.post<ApiResponse>('/laravel/api/admin/anggota/keluar', payload)
+    return data
+  },
+
 
 
 

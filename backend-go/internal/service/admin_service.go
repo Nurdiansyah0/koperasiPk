@@ -142,6 +142,18 @@ func (s *AdminService) HapusUser(userID int) (bool, int, error) {
 	return s.adminRepo.HapusUser(userID)
 }
 
+func (s *AdminService) GetSettlementPreview(anggotaID int) (*model.SettlementPreviewDTO, bool, error) {
+	return s.adminRepo.GetSettlementPreview(anggotaID)
+}
+
+func (s *AdminService) ProsesAnggotaKeluar(adminID int, req *model.ProsesAnggotaKeluarRequest) (*model.SettlementPreviewDTO, int, error) {
+	return s.adminRepo.ProsesAnggotaKeluar(adminID, req)
+}
+
+func (s *AdminService) GetRiwayatAnggotaKeluar() ([]model.RiwayatAnggotaKeluarDTO, error) {
+	return s.adminRepo.GetRiwayatAnggotaKeluar()
+}
+
 func (s *AdminService) GetDaftarJabatan() (*model.JabatanListResponse, error) {
 	return s.adminRepo.GetDaftarJabatan()
 }

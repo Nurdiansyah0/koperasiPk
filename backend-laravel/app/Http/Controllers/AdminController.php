@@ -49,13 +49,13 @@ class AdminController extends Controller
         $total_keuntungan_hari_ini = (float) ($trxStats->total_keuntungan ?? 0);
 
         // 2. Koperasi Assets & Liabilities (Consolidated Anggota Aggregates)
-        $anggotaStats = Anggota::selectRaw('
-            COUNT(*) as total_anggota,
+        $anggotaStats = Anggota::selectRaw("
+            SUM(CASE WHEN COALESCE(status_keanggotaan, 'aktif') != 'keluar' THEN 1 ELSE 0 END) as total_anggota,
             COALESCE(SUM(hutang), 0) as total_hutang,
             COALESCE(SUM(saldo), 0) as total_saldo,
             COALESCE(SUM(shu), 0) as total_shu,
             COALESCE(SUM(CASE WHEN hutang >= 300000 THEN 1 ELSE 0 END), 0) as limit_kritis_count
-        ')->first();
+        ")->first();
 
         $total_anggota = (int) ($anggotaStats->total_anggota ?? 0);
         $total_hutang_beredar = (float) ($anggotaStats->total_hutang ?? 0);
@@ -625,9 +625,14 @@ class AdminController extends Controller
                 'user_id' => $a->user_id,
                 'nama_lengkap' => $a->nama_lengkap,
                 'username' => $a->user ? $a->user->username : '',
+                'role' => $a->user ? $a->user->role : 'anggota',
                 'saldo' => (float) $a->saldo,
                 'hutang' => (float) $a->hutang,
                 'shu' => (float) $a->shu,
+                'simpanan_pokok' => (float) $a->simpanan_pokok,
+                'simpanan_wajib' => (float) $a->simpanan_wajib,
+                'status_keanggotaan' => $a->status_keanggotaan ?? 'aktif',
+                'tanggal_keluar' => $a->tanggal_keluar ? $a->tanggal_keluar->toIso8601String() : null,
             ];
         });
 
@@ -748,10 +753,10 @@ class AdminController extends Controller
         ]);
     }
 
-    public function hapusUser(Request $request)
+    public function hapusUser(Request $request, \App\Actions\Anggota\ProcessMemberExitAction $exitAction)
     {
         $this->checkAdmin($request);
-        $user = User::find($request->user_id);
+        $user = User::with('anggota')->find($request->user_id);
         if (! $user) {
             return response()->json(['success' => false, 'message' => 'User tidak ditemukan'], 404);
         }
@@ -773,9 +778,150 @@ class AdminController extends Controller
             }
         }
 
-        User::destroy($request->user_id);
+        $anggota = $user->anggota;
+        if ($anggota) {
+            $preview = $exitAction->preview($anggota);
+            $hasFinancialBalance = $preview['total_hak'] > 0 || $preview['total_kewajiban'] > 0;
 
-        return response()->json(['success' => true, 'message' => 'User berhasil dihapus']);
+            $hasHistory = DB::table('transaksi')->where('anggota_id', $anggota->anggota_id)->exists()
+                || DB::table('pembayaran_hutang')->where('anggota_id', $anggota->anggota_id)->exists()
+                || DB::table('tarik_tunai')->where('anggota_id', $anggota->anggota_id)->exists()
+                || DB::table('shu_distribusi')->where('anggota_id', $anggota->anggota_id)->exists()
+                || DB::table('konversi_shu')->where('anggota_id', $anggota->anggota_id)->exists();
+
+            if ($hasFinancialBalance || $hasHistory) {
+                $hakFmt = 'Rp '.number_format((float) $preview['total_hak'], 0, ',', '.');
+                $hutangFmt = 'Rp '.number_format((float) $preview['total_kewajiban'], 0, ',', '.');
+                $bersihFmt = 'Rp '.number_format((float) $preview['pencairan_bersih'], 0, ',', '.');
+
+                return response()->json([
+                    'success' => false,
+                    'requires_exit_settlement' => true,
+                    'settlement_preview' => $preview,
+                    'message' => "Anggota {$anggota->nama_lengkap} memiliki riwayat transaksi atau dana aktif (Total Hak {$hakFmt}, Hutang {$hutangFmt}, Sisa Hak Bersih {$bersihFmt}). Gunakan menu \"Proses Anggota Keluar\" agar hak dicairkan dan pembukuan tetap utuh.",
+                ], 422);
+            }
+        }
+
+        $hasStaffHistory = DB::table('transaksi')->where('kasir_id', $user->user_id)->exists()
+            || DB::table('setoran_kasir')->where('kasir_id', $user->user_id)->orWhere('approved_by', $user->user_id)->exists()
+            || DB::table('pembayaran_hutang')->where('kasir_id', $user->user_id)->exists()
+            || DB::table('tarik_tunai')->where('kasir_id', $user->user_id)->exists()
+            || DB::table('serah_terima_kasir')->where('kasir_from', $user->user_id)->orWhere('kasir_to', $user->user_id)->exists()
+            || DB::table('riwayat_restock')->where('admin_id', $user->user_id)->exists()
+            || DB::table('cash_adjustments')->where('created_by', $user->user_id)->orWhere('approved_by', $user->user_id)->exists();
+
+        if ($hasStaffHistory) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akun staf ini memiliki riwayat operasional kasir/admin dan tidak dapat dihapus permanen demi audit. Gunakan fitur Proses Anggota Keluar / Cabut Jabatan.',
+            ], 422);
+        }
+
+        try {
+            DB::transaction(function () use ($user) {
+                JabatanAnggota::where('user_id', $user->user_id)->delete();
+                DB::table('qris_payments')->where('user_id', $user->user_id)->delete();
+                $user->tokens()->delete();
+                if ($user->anggota) {
+                    $user->anggota->delete();
+                }
+                $user->delete();
+            });
+
+            return response()->json(['success' => true, 'message' => 'User berhasil dihapus']);
+        } catch (\Illuminate\Database\QueryException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akun tidak dapat dihapus permanen karena masih terhubung dengan riwayat data koperasi. Gunakan menu Proses Anggota Keluar.',
+            ], 422);
+        }
+    }
+
+    public function getSettlementPreview(Request $request, int $id, \App\Actions\Anggota\ProcessMemberExitAction $exitAction)
+    {
+        $this->checkAdmin($request);
+        $anggota = Anggota::with('user')->find($id);
+        if (! $anggota) {
+            return response()->json(['success' => false, 'message' => 'Anggota tidak ditemukan'], 404);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => $exitAction->preview($anggota),
+        ]);
+    }
+
+    public function prosesAnggotaKeluar(Request $request, \App\Actions\Anggota\ProcessMemberExitAction $exitAction)
+    {
+        $adminId = $this->checkAdmin($request);
+        $validated = $request->validate([
+            'anggota_id' => 'required|integer|exists:anggota,anggota_id',
+            'metode_pencairan' => 'nullable|string|in:CASH,BANK,cash,bank',
+            'alasan' => 'nullable|string|max:500',
+        ]);
+
+        try {
+            $result = $exitAction->execute(
+                (int) $validated['anggota_id'],
+                (string) ($validated['metode_pencairan'] ?? 'CASH'),
+                $validated['alasan'] ?? null,
+                (int) $adminId,
+            );
+
+            $cairFmt = 'Rp '.number_format((float) $result['pencairan_bersih'], 0, ',', '.');
+
+            return response()->json([
+                'success' => true,
+                'message' => "Penyelesaian keanggotaan {$result['nama_lengkap']} berhasil diproses. Sisa hak bersih {$cairFmt} telah dicatat keluar via {$result['metode_pencairan']}.",
+                'data' => $result,
+            ]);
+        } catch (\RuntimeException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    public function getRiwayatAnggotaKeluar(Request $request)
+    {
+        $this->checkAdmin($request);
+        $items = DB::table('anggota_keluar as ak')
+            ->leftJoin('users as u', 'u.user_id', '=', 'ak.processed_by')
+            ->select(
+                'ak.*',
+                'u.username as processed_by_username'
+            )
+            ->orderByDesc('ak.keluar_id')
+            ->limit(100)
+            ->get()
+            ->map(function ($row) {
+                return [
+                    'keluar_id' => (int) $row->keluar_id,
+                    'anggota_id' => (int) $row->anggota_id,
+                    'user_id' => $row->user_id !== null ? (int) $row->user_id : null,
+                    'nama_lengkap' => $row->nama_lengkap,
+                    'simpanan_pokok' => (float) $row->simpanan_pokok,
+                    'simpanan_wajib' => (float) $row->simpanan_wajib,
+                    'saldo' => (float) $row->saldo,
+                    'shu' => (float) $row->shu,
+                    'hutang' => (float) $row->hutang,
+                    'total_hak' => (float) $row->total_hak,
+                    'total_kewajiban' => (float) $row->total_kewajiban,
+                    'pencairan_bersih' => (float) $row->pencairan_bersih,
+                    'metode_pencairan' => $row->metode_pencairan,
+                    'alasan' => $row->alasan,
+                    'processed_by_username' => $row->processed_by_username ?? 'Admin',
+                    'cash_adjustment_id' => $row->cash_adjustment_id !== null ? (int) $row->cash_adjustment_id : null,
+                    'created_at' => $row->created_at,
+                ];
+            });
+
+        return response()->json([
+            'success' => true,
+            'data' => $items,
+        ]);
     }
 
     public function getSetoranKasir(Request $request)

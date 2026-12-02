@@ -66,6 +66,9 @@ func (h *AdminHandler) RegisterRoutes(protected *gin.RouterGroup) {
 
 		// Users & Jabatan
 		admin.GET("/anggota", h.GetAnggota)
+		admin.GET("/anggota/keluar/riwayat", h.GetRiwayatAnggotaKeluar)
+		admin.GET("/anggota/:id/settlement-preview", h.GetSettlementPreview)
+		admin.POST("/anggota/keluar", h.ProsesAnggotaKeluar)
 		admin.POST("/tambah-user", h.TambahUser)
 		admin.POST("/update-user", h.UpdateUser)
 		admin.POST("/reset-password-user", h.ResetPasswordUser)

@@ -20,7 +20,61 @@ type AdminRepo struct {
 func NewAdminRepo(db *sqlx.DB) *AdminRepo {
 	r := &AdminRepo{db: db}
 	r.ensureBarangGambarColumn()
+	r.ensureMemberExitSchema()
 	return r
+}
+
+func (r *AdminRepo) ensureMemberExitSchema() {
+	if r.db == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if r.isSQLite() {
+		_, _ = r.db.ExecContext(ctx, `ALTER TABLE anggota ADD COLUMN status_keanggotaan TEXT NOT NULL DEFAULT 'aktif'`)
+		_, _ = r.db.ExecContext(ctx, `ALTER TABLE anggota ADD COLUMN tanggal_keluar TEXT NULL`)
+		_, _ = r.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS anggota_keluar (
+			keluar_id INTEGER PRIMARY KEY AUTOINCREMENT,
+			anggota_id INTEGER NOT NULL,
+			user_id INTEGER NULL,
+			nama_lengkap TEXT NULL,
+			simpanan_pokok REAL NOT NULL DEFAULT 0,
+			simpanan_wajib REAL NOT NULL DEFAULT 0,
+			saldo REAL NOT NULL DEFAULT 0,
+			shu REAL NOT NULL DEFAULT 0,
+			hutang REAL NOT NULL DEFAULT 0,
+			total_hak REAL NOT NULL DEFAULT 0,
+			total_kewajiban REAL NOT NULL DEFAULT 0,
+			pencairan_bersih REAL NOT NULL DEFAULT 0,
+			metode_pencairan TEXT NOT NULL DEFAULT 'CASH',
+			alasan TEXT NULL,
+			processed_by INTEGER NULL,
+			cash_adjustment_id INTEGER NULL,
+			created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`)
+	} else {
+		_, _ = r.db.ExecContext(ctx, `ALTER TABLE anggota ADD COLUMN status_keanggotaan VARCHAR(20) NOT NULL DEFAULT 'aktif'`)
+		_, _ = r.db.ExecContext(ctx, `ALTER TABLE anggota ADD COLUMN tanggal_keluar TIMESTAMP NULL`)
+		_, _ = r.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS anggota_keluar (
+			keluar_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+			anggota_id INT NOT NULL,
+			user_id INT NULL,
+			nama_lengkap VARCHAR(100) NULL,
+			simpanan_pokok DECIMAL(15,2) NOT NULL DEFAULT 0,
+			simpanan_wajib DECIMAL(15,2) NOT NULL DEFAULT 0,
+			saldo DECIMAL(15,2) NOT NULL DEFAULT 0,
+			shu DECIMAL(15,2) NOT NULL DEFAULT 0,
+			hutang DECIMAL(15,2) NOT NULL DEFAULT 0,
+			total_hak DECIMAL(15,2) NOT NULL DEFAULT 0,
+			total_kewajiban DECIMAL(15,2) NOT NULL DEFAULT 0,
+			pencairan_bersih DECIMAL(15,2) NOT NULL DEFAULT 0,
+			metode_pencairan VARCHAR(20) NOT NULL DEFAULT 'CASH',
+			alasan TEXT NULL,
+			processed_by INT NULL,
+			cash_adjustment_id BIGINT UNSIGNED NULL,
+			created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`)
+	}
 }
 
 func (r *AdminRepo) ensureBarangGambarColumn() {

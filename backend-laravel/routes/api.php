@@ -104,6 +104,9 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/update-barang', [AdminController::class, 'updateBarang']);
         Route::post('/hapus-barang', [AdminController::class, 'hapusBarang']);
         Route::get('/anggota', [AdminController::class, 'getAnggota']);
+        Route::get('/anggota/keluar/riwayat', [AdminController::class, 'getRiwayatAnggotaKeluar']);
+        Route::get('/anggota/{id}/settlement-preview', [AdminController::class, 'getSettlementPreview']);
+        Route::post('/anggota/keluar', [AdminController::class, 'prosesAnggotaKeluar']);
         Route::post('/tambah-user', [AdminController::class, 'tambahUser']);
         Route::post('/update-user', [AdminController::class, 'updateUser']);
         Route::post('/reset-password-user', [AdminController::class, 'resetPasswordUser']);

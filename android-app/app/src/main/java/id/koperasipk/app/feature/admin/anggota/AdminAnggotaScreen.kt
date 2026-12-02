@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExitToApp
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PersonAdd
@@ -143,6 +144,17 @@ fun AdminAnggotaScreen(
         )
     }
 
+    state.exitForm?.let { exitForm ->
+        ExitSettlementBottomSheet(
+            form = exitForm,
+            isSubmitting = state.isSubmitting,
+            onMethodChange = { viewModel.onEvent(AdminAnggotaEvent.UpdateExitMethod(it)) },
+            onReasonChange = { viewModel.onEvent(AdminAnggotaEvent.UpdateExitReason(it)) },
+            onDismiss = { viewModel.onEvent(AdminAnggotaEvent.DismissExitSettlement) },
+            onConfirm = { viewModel.onEvent(AdminAnggotaEvent.ConfirmExitSettlement) },
+        )
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
@@ -180,21 +192,24 @@ fun AdminAnggotaScreen(
             )
 
             else -> {
-                val filterAllLabel = "Semua (${state.totalAnggota})"
+                val filterAllLabel = "Aktif (${state.totalAnggota})"
                 val filterDebtLabel = "Berhutang (${state.anggotaBerhutang})"
                 val filterSaldoLabel = "Bersaldo (${state.anggotaAktifSaldo})"
                 val filterStaffLabel = "Pengurus/Kasir (${state.pengurusKasirCount})"
+                val filterKeluarLabel = "Keluar (${state.totalKeluar})"
                 val filterOptions = listOf(
                     filterAllLabel,
                     filterDebtLabel,
                     filterSaldoLabel,
                     filterStaffLabel,
+                    filterKeluarLabel,
                 )
                 val selectedFilterLabel = when (state.filterTab) {
                     AnggotaFilterTab.ALL -> filterAllLabel
                     AnggotaFilterTab.BERHUTANG -> filterDebtLabel
                     AnggotaFilterTab.BERSALDO -> filterSaldoLabel
                     AnggotaFilterTab.PENGURUS_KASIR -> filterStaffLabel
+                    AnggotaFilterTab.KELUAR -> filterKeluarLabel
                 }
 
                 KoperasiPullToRefreshBox(
@@ -235,6 +250,7 @@ fun AdminAnggotaScreen(
                                         selected.startsWith("Berhutang") -> AnggotaFilterTab.BERHUTANG
                                         selected.startsWith("Bersaldo") -> AnggotaFilterTab.BERSALDO
                                         selected.startsWith("Pengurus/Kasir") -> AnggotaFilterTab.PENGURUS_KASIR
+                                        selected.startsWith("Keluar") -> AnggotaFilterTab.KELUAR
                                         else -> AnggotaFilterTab.ALL
                                     }
                                     viewModel.onEvent(AdminAnggotaEvent.FilterChanged(nextTab))
@@ -262,6 +278,7 @@ fun AdminAnggotaScreen(
                                     item = item,
                                     onEdit = { viewModel.onEvent(AdminAnggotaEvent.OpenAddOrEditUser(item)) },
                                     onResetPassword = { viewModel.onEvent(AdminAnggotaEvent.OpenResetPassword(item)) },
+                                    onExitSettlement = { viewModel.onEvent(AdminAnggotaEvent.OpenExitSettlement(item)) },
                                     onDelete = { viewModel.onEvent(AdminAnggotaEvent.RequestDeleteUser(item)) },
                                 )
                             }
@@ -381,6 +398,7 @@ private fun AnggotaItemCard(
     item: AdminAnggotaDto,
     onEdit: () -> Unit,
     onResetPassword: () -> Unit,
+    onExitSettlement: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -442,8 +460,8 @@ private fun AnggotaItemCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                         StatusBadge(
-                            text = item.role.uppercase().ifBlank { "ANGGOTA" },
-                            variant = roleVariant,
+                            text = if (item.isKeluar) "KELUAR" else item.role.uppercase().ifBlank { "ANGGOTA" },
+                            variant = if (item.isKeluar) BadgeVariant.DANGER else roleVariant,
                         )
                     }
                 }
@@ -476,10 +494,31 @@ private fun AnggotaItemCard(
                                 onResetPassword()
                             },
                         )
+                        if (!item.isKeluar) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Proses Anggota Keluar (Hitung Hak)",
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Rounded.ExitToApp,
+                                        contentDescription = null,
+                                        tint = BrandNavy,
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onExitSettlement()
+                                },
+                            )
+                        }
                         DropdownMenuItem(
                             text = {
                                 Text(
-                                    text = "Hapus Akun",
+                                    text = "Hapus Akun Kosong",
                                     color = MaterialTheme.colorScheme.error,
                                 )
                             },
@@ -747,6 +786,203 @@ private fun ResetPasswordBottomSheet(
             enabled = !isSubmitting,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun ExitSettlementBottomSheet(
+    form: ExitSettlementFormState,
+    isSubmitting: Boolean,
+    onMethodChange: (String) -> Unit,
+    onReasonChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val preview = form.preview
+    KoperasiBottomSheet(
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
+        title = "Proses Anggota Keluar",
+        subtitle = "${form.target.displayName} (@${form.target.username}) • SHU 10% Pengurus & 30% Cadangan tetap utuh di Koperasi.",
+        footer = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    enabled = !isSubmitting,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text("Batal")
+                }
+                Button(
+                    onClick = onConfirm,
+                    enabled = !isSubmitting && preview?.canProcess == true,
+                    modifier = Modifier.weight(1.6f),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) {
+                    if (isSubmitting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = Color.White,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text("Cairkan Hak & Nonaktifkan")
+                }
+            }
+        },
+    ) {
+        if (form.isLoadingPreview || preview == null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 24.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = "Menghitung rincian hak & kewajiban...",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        } else {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SettlementRow("Simpanan Pokok", CurrencyFormatter.format(preview.simpananPokok))
+                    SettlementRow("Simpanan Wajib", CurrencyFormatter.format(preview.simpananWajib))
+                    SettlementRow("Saldo E-Wallet", CurrencyFormatter.format(preview.saldo))
+                    SettlementRow(
+                        label = "SHU Anggota (60%)",
+                        value = CurrencyFormatter.format(preview.shu),
+                        valueColor = BrandEmeraldDark,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                    SettlementRow(
+                        label = "Total Hak Anggota",
+                        value = CurrencyFormatter.format(preview.totalHak),
+                        bold = true,
+                    )
+                    SettlementRow(
+                        label = "Dikurangi Sisa Hutang",
+                        value = "- ${CurrencyFormatter.format(preview.totalKewajiban)}",
+                        valueColor = MaterialTheme.colorScheme.error,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Sisa Hak Dicairkan",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = CurrencyFormatter.format(preview.pencairanBersih),
+                            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.ExtraBold,
+                            color = BrandEmeraldDark,
+                        )
+                    }
+                }
+            }
+
+            if (preview.blockers.isNotEmpty()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        preview.blockers.forEach { blocker ->
+                            Text(
+                                text = "• $blocker",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (preview.canProcess) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Sumber Kas Pencairan",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = form.metodePencairan == "CASH",
+                            onClick = { onMethodChange("CASH") },
+                            label = { Text("Tunai Kas (CASH)") },
+                        )
+                        FilterChip(
+                            selected = form.metodePencairan == "BANK",
+                            onClick = { onMethodChange("BANK") },
+                            label = { Text("Transfer (BANK)") },
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = form.alasan,
+                    onValueChange = onReasonChange,
+                    label = { Text("Catatan / Alasan Keluar (opsional)") },
+                    singleLine = true,
+                    enabled = !isSubmitting,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettlementRow(
+    label: String,
+    value: String,
+    valueColor: Color = MaterialTheme.colorScheme.onSurface,
+    bold: Boolean = false,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            color = valueColor,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold,
         )
     }
 }

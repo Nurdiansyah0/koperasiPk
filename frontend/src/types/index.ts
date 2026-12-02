@@ -113,7 +113,30 @@ export interface Anggota {
   sisa_limit_hutang?: number
   hutang: number
   shu: number
+  status_keanggotaan?: 'aktif' | 'keluar'
+  tanggal_keluar?: string | null
   created_at?: string
+}
+
+export interface SettlementPreview {
+  anggota_id: number
+  user_id?: number | null
+  nama_lengkap?: string | null
+  status_keanggotaan: string
+  simpanan_pokok: number
+  simpanan_wajib: number
+  saldo: number
+  shu: number
+  hutang: number
+  total_hak: number
+  total_kewajiban: number
+  pencairan_bersih: number
+  kekurangan_bayar: number
+  pending_transaksi: number
+  pending_tarik_tunai: number
+  pending_bayar_hutang: number
+  can_process: boolean
+  blockers: string[]
 }
 
 export type AnggotaAdmin = Anggota

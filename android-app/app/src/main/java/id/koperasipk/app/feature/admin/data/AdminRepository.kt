@@ -24,6 +24,8 @@ interface AdminRepository {
     suspend fun submitOpnameMassal(adjustments: List<OpnameAdjustmentRequest>): ApiResult<String>
 
     suspend fun getAnggota(): ApiResult<List<AdminAnggotaDto>>
+    suspend fun getSettlementPreview(anggotaId: Int): ApiResult<SettlementPreviewDto>
+    suspend fun prosesAnggotaKeluar(request: ProsesAnggotaKeluarRequest): ApiResult<String>
     suspend fun tambahUser(request: TambahUserRequest): ApiResult<String>
     suspend fun updateUser(request: UpdateUserRequest): ApiResult<String>
     suspend fun resetPasswordUser(userId: Int, passwordBaru: String): ApiResult<String>
@@ -229,6 +231,19 @@ class NetworkAdminRepository(
 
     override suspend fun hapusUser(userId: Int): ApiResult<String> =
         safeCheckedMessage { api.hapusUser(HapusUserRequest(userId)) }
+
+    override suspend fun getSettlementPreview(anggotaId: Int): ApiResult<SettlementPreviewDto> =
+        safeChecked {
+            val res = api.getSettlementPreview(anggotaId)
+            val data = res.data
+            if (!res.success || data == null) {
+                throw AdminFailureException(res.message.ifBlank { "Gagal menghitung hak anggota" })
+            }
+            data
+        }
+
+    override suspend fun prosesAnggotaKeluar(request: ProsesAnggotaKeluarRequest): ApiResult<String> =
+        safeCheckedMessage { api.prosesAnggotaKeluar(request) }
 
     override suspend fun getSetoranKasir(): ApiResult<List<SetoranKasirItemDto>> =
         cachedCall(key = "admin_setoran_kasir") {

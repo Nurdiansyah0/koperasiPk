@@ -37,9 +37,12 @@ class Anggota extends Model
         'shu',
         'persetujuan_shu_master_at',
         'persetujuan_shu_version',
+        'status_keanggotaan',
+        'tanggal_keluar',
     ];
 
     protected $casts = [
+        'tanggal_keluar' => 'datetime',
         'saldo' => 'float',
         'simpanan_pokok' => 'float',
         'simpanan_wajib' => 'float',

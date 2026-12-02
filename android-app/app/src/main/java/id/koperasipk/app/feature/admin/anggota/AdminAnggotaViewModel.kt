@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import id.koperasipk.app.core.common.ApiResult
 import id.koperasipk.app.feature.admin.data.AdminAnggotaDto
 import id.koperasipk.app.feature.admin.data.AdminRepository
+import id.koperasipk.app.feature.admin.data.ProsesAnggotaKeluarRequest
+import id.koperasipk.app.feature.admin.data.SettlementPreviewDto
 import id.koperasipk.app.feature.admin.data.TambahUserRequest
 import id.koperasipk.app.feature.admin.data.UpdateUserRequest
 import kotlinx.coroutines.CancellationException
@@ -36,11 +38,21 @@ data class ResetPasswordFormState(
     val confirmPassword: String = "",
 )
 
+@Immutable
+data class ExitSettlementFormState(
+    val target: AdminAnggotaDto,
+    val isLoadingPreview: Boolean = true,
+    val preview: SettlementPreviewDto? = null,
+    val metodePencairan: String = "CASH",
+    val alasan: String = "",
+)
+
 enum class AnggotaFilterTab {
     ALL,
     BERHUTANG,
     BERSALDO,
     PENGURUS_KASIR,
+    KELUAR,
 }
 
 @Immutable
@@ -57,29 +69,33 @@ data class AdminAnggotaUiState(
     val resetPasswordForm: ResetPasswordFormState? = null,
     val confirmResetPending: Boolean = false,
     val deleteTarget: AdminAnggotaDto? = null,
+    val exitForm: ExitSettlementFormState? = null,
 ) {
-    val totalAnggota: Int get() = items.size
-    val anggotaAktifSaldo: Int get() = items.count { it.saldo > 0.0 }
-    val anggotaBerhutang: Int get() = items.count { it.hutang > 0.0 }
+    private val activeItems: List<AdminAnggotaDto> get() = items.filter { !it.isKeluar }
+    val totalAnggota: Int get() = activeItems.size
+    val totalKeluar: Int get() = items.count { it.isKeluar }
+    val anggotaAktifSaldo: Int get() = activeItems.count { it.saldo > 0.0 }
+    val anggotaBerhutang: Int get() = activeItems.count { it.hutang > 0.0 }
     val pengurusKasirCount: Int
-        get() = items.count {
+        get() = activeItems.count {
             val role = it.role.lowercase()
             role == "admin" || role == "kasir" || role == "pengurus"
         }
     val rataRataSaldo: Double
-        get() = if (items.isNotEmpty()) items.sumOf { it.saldo } / items.size else 0.0
+        get() = if (activeItems.isNotEmpty()) activeItems.sumOf { it.saldo } / activeItems.size else 0.0
 
     val filteredItems: List<AdminAnggotaDto>
         get() {
             val sorted = items.sortedBy { it.displayName.lowercase() }
             val byFilter = when (filterTab) {
-                AnggotaFilterTab.ALL -> sorted
-                AnggotaFilterTab.BERHUTANG -> sorted.filter { it.hutang > 0.0 }
-                AnggotaFilterTab.BERSALDO -> sorted.filter { it.saldo > 0.0 }
+                AnggotaFilterTab.ALL -> sorted.filter { !it.isKeluar }
+                AnggotaFilterTab.BERHUTANG -> sorted.filter { !it.isKeluar && it.hutang > 0.0 }
+                AnggotaFilterTab.BERSALDO -> sorted.filter { !it.isKeluar && it.saldo > 0.0 }
                 AnggotaFilterTab.PENGURUS_KASIR -> sorted.filter {
                     val role = it.role.lowercase()
-                    role == "admin" || role == "kasir" || role == "pengurus"
+                    !it.isKeluar && (role == "admin" || role == "kasir" || role == "pengurus")
                 }
+                AnggotaFilterTab.KELUAR -> sorted.filter { it.isKeluar }
             }
             val q = searchQuery.trim().lowercase()
             if (q.isEmpty()) return byFilter
@@ -128,6 +144,12 @@ sealed interface AdminAnggotaEvent {
     data class RequestDeleteUser(val target: AdminAnggotaDto) : AdminAnggotaEvent
     data object DismissDeleteUser : AdminAnggotaEvent
     data object ConfirmDeleteUser : AdminAnggotaEvent
+
+    data class OpenExitSettlement(val target: AdminAnggotaDto) : AdminAnggotaEvent
+    data class UpdateExitMethod(val metode: String) : AdminAnggotaEvent
+    data class UpdateExitReason(val alasan: String) : AdminAnggotaEvent
+    data object DismissExitSettlement : AdminAnggotaEvent
+    data object ConfirmExitSettlement : AdminAnggotaEvent
 }
 
 sealed interface AdminAnggotaEffect {
@@ -190,6 +212,16 @@ class AdminAnggotaViewModel(
             }
             AdminAnggotaEvent.DismissDeleteUser -> _uiState.update { it.copy(deleteTarget = null) }
             AdminAnggotaEvent.ConfirmDeleteUser -> confirmDeleteUser()
+
+            is AdminAnggotaEvent.OpenExitSettlement -> openExitSettlement(event.target)
+            is AdminAnggotaEvent.UpdateExitMethod -> _uiState.update {
+                it.copy(exitForm = it.exitForm?.copy(metodePencairan = event.metode))
+            }
+            is AdminAnggotaEvent.UpdateExitReason -> _uiState.update {
+                it.copy(exitForm = it.exitForm?.copy(alasan = event.alasan))
+            }
+            AdminAnggotaEvent.DismissExitSettlement -> _uiState.update { it.copy(exitForm = null) }
+            AdminAnggotaEvent.ConfirmExitSettlement -> confirmExitSettlement()
         }
     }
 
@@ -355,6 +387,71 @@ class AdminAnggotaViewModel(
                     }
                     is ApiResult.Error -> {
                         _uiState.update { it.copy(deleteTarget = null) }
+                        _effects.send(AdminAnggotaEffect.ShowMessage(res.message, isError = true))
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                _uiState.update { it.copy(isSubmitting = false) }
+            }
+        }
+    }
+
+    private fun openExitSettlement(target: AdminAnggotaDto) {
+        _uiState.update {
+            it.copy(
+                exitForm = ExitSettlementFormState(
+                    target = target,
+                    isLoadingPreview = true,
+                )
+            )
+        }
+        viewModelScope.launch {
+            when (val res = repository.getSettlementPreview(target.anggotaId)) {
+                is ApiResult.Success -> {
+                    _uiState.update { state ->
+                        val current = state.exitForm
+                        if (current != null && current.target.anggotaId == target.anggotaId) {
+                            state.copy(
+                                exitForm = current.copy(
+                                    isLoadingPreview = false,
+                                    preview = res.data,
+                                )
+                            )
+                        } else {
+                            state
+                        }
+                    }
+                }
+                is ApiResult.Error -> {
+                    _uiState.update { it.copy(exitForm = null) }
+                    _effects.send(AdminAnggotaEffect.ShowMessage(res.message, isError = true))
+                }
+            }
+        }
+    }
+
+    private fun confirmExitSettlement() {
+        val form = _uiState.value.exitForm ?: return
+        val preview = form.preview ?: return
+        if (!preview.canProcess || writeJob?.isActive == true) return
+
+        writeJob = viewModelScope.launch {
+            _uiState.update { it.copy(isSubmitting = true) }
+            try {
+                val req = ProsesAnggotaKeluarRequest(
+                    anggotaId = form.target.anggotaId,
+                    metodePencairan = form.metodePencairan,
+                    alasan = form.alasan.trim().takeIf { it.isNotEmpty() },
+                )
+                when (val res = repository.prosesAnggotaKeluar(req)) {
+                    is ApiResult.Success -> {
+                        _uiState.update { it.copy(exitForm = null) }
+                        _effects.send(AdminAnggotaEffect.ShowMessage(res.data))
+                        loadAnggota(isRefresh = true)
+                    }
+                    is ApiResult.Error -> {
                         _effects.send(AdminAnggotaEffect.ShowMessage(res.message, isError = true))
                     }
                 }

@@ -30,6 +30,13 @@ class AuthController extends Controller
             ], 401);
         }
 
+        if ($user->anggota && ($user->anggota->status_keanggotaan ?? 'aktif') === 'keluar') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Keanggotaan Anda sudah berstatus keluar/nonaktif. Hubungi Pengurus Koperasi.',
+            ], 403);
+        }
+
         // Generate Sanctum token
         $token = $user->createToken('auth_token')->plainTextToken;
 

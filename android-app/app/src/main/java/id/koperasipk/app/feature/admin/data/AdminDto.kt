@@ -455,10 +455,83 @@ data class AdminAnggotaDto(
     val hutang: Double = 0.0,
     @Serializable(with = FlexibleDoubleSerializer::class)
     val shu: Double = 0.0,
+    @SerialName("simpanan_pokok")
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val simpananPokok: Double = 0.0,
+    @SerialName("simpanan_wajib")
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val simpananWajib: Double = 0.0,
+    @SerialName("status_keanggotaan")
+    val statusKeanggotaan: String = "aktif",
+    @SerialName("tanggal_keluar")
+    val tanggalKeluar: String? = null,
 ) {
     val displayName: String
         get() = namaLengkap?.takeIf { it.isNotBlank() } ?: username
+
+    val isKeluar: Boolean
+        get() = statusKeanggotaan.equals("keluar", ignoreCase = true)
 }
+
+@Serializable
+data class SettlementPreviewResponse(
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val success: Boolean = false,
+    val message: String = "",
+    val data: SettlementPreviewDto? = null,
+)
+
+@Serializable
+data class SettlementPreviewDto(
+    @SerialName("anggota_id") val anggotaId: Int = 0,
+    @SerialName("user_id") val userId: Int? = null,
+    @SerialName("nama_lengkap") val namaLengkap: String? = null,
+    @SerialName("status_keanggotaan") val statusKeanggotaan: String = "aktif",
+    @SerialName("simpanan_pokok")
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val simpananPokok: Double = 0.0,
+    @SerialName("simpanan_wajib")
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val simpananWajib: Double = 0.0,
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val saldo: Double = 0.0,
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val shu: Double = 0.0,
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val hutang: Double = 0.0,
+    @SerialName("total_hak")
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val totalHak: Double = 0.0,
+    @SerialName("total_kewajiban")
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val totalKewajiban: Double = 0.0,
+    @SerialName("pencairan_bersih")
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val pencairanBersih: Double = 0.0,
+    @SerialName("kekurangan_bayar")
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    val kekuranganBayar: Double = 0.0,
+    @SerialName("pending_transaksi")
+    @Serializable(with = FlexibleIntSerializer::class)
+    val pendingTransaksi: Int = 0,
+    @SerialName("pending_tarik_tunai")
+    @Serializable(with = FlexibleIntSerializer::class)
+    val pendingTarikTunai: Int = 0,
+    @SerialName("pending_bayar_hutang")
+    @Serializable(with = FlexibleIntSerializer::class)
+    val pendingBayarHutang: Int = 0,
+    @SerialName("can_process")
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val canProcess: Boolean = false,
+    val blockers: List<String> = emptyList(),
+)
+
+@Serializable
+data class ProsesAnggotaKeluarRequest(
+    @SerialName("anggota_id") val anggotaId: Int,
+    @SerialName("metode_pencairan") val metodePencairan: String = "CASH",
+    val alasan: String? = null,
+)
 
 @Serializable
 data class TambahUserRequest(

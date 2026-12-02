@@ -3,14 +3,65 @@ package model
 // ─── Anggota & User Management Admin ─────────────────────────────────────────
 
 type AdminAnggotaDTO struct {
-	AnggotaID   int     `json:"anggota_id"`
-	UserID      int     `json:"user_id"`
-	NamaLengkap *string `json:"nama_lengkap,omitempty"`
-	Username    string  `json:"username"`
-	Role        string  `json:"role"`
-	Saldo       float64 `json:"saldo"`
-	Hutang      float64 `json:"hutang"`
-	Shu         float64 `json:"shu"`
+	AnggotaID         int     `json:"anggota_id"`
+	UserID            int     `json:"user_id"`
+	NamaLengkap       *string `json:"nama_lengkap,omitempty"`
+	Username          string  `json:"username"`
+	Role              string  `json:"role"`
+	Saldo             float64 `json:"saldo"`
+	Hutang            float64 `json:"hutang"`
+	Shu               float64 `json:"shu"`
+	SimpananPokok     float64 `json:"simpanan_pokok"`
+	SimpananWajib     float64 `json:"simpanan_wajib"`
+	StatusKeanggotaan string  `json:"status_keanggotaan"`
+	TanggalKeluar     *string `json:"tanggal_keluar,omitempty"`
+}
+
+type SettlementPreviewDTO struct {
+	AnggotaID          int      `json:"anggota_id"`
+	UserID             *int     `json:"user_id,omitempty"`
+	NamaLengkap        *string  `json:"nama_lengkap,omitempty"`
+	StatusKeanggotaan  string   `json:"status_keanggotaan"`
+	SimpananPokok      float64  `json:"simpanan_pokok"`
+	SimpananWajib      float64  `json:"simpanan_wajib"`
+	Saldo              float64  `json:"saldo"`
+	Shu                float64  `json:"shu"`
+	Hutang             float64  `json:"hutang"`
+	TotalHak           float64  `json:"total_hak"`
+	TotalKewajiban     float64  `json:"total_kewajiban"`
+	PencairanBersih    float64  `json:"pencairan_bersih"`
+	KekuranganBayar    float64  `json:"kekurangan_bayar"`
+	PendingTransaksi   int      `json:"pending_transaksi"`
+	PendingTarikTunai  int      `json:"pending_tarik_tunai"`
+	PendingBayarHutang int      `json:"pending_bayar_hutang"`
+	CanProcess         bool     `json:"can_process"`
+	Blockers           []string `json:"blockers"`
+}
+
+type ProsesAnggotaKeluarRequest struct {
+	AnggotaID       int     `json:"anggota_id" binding:"required"`
+	MetodePencairan string  `json:"metode_pencairan"`
+	Alasan          *string `json:"alasan,omitempty"`
+}
+
+type RiwayatAnggotaKeluarDTO struct {
+	KeluarID            int     `json:"keluar_id"`
+	AnggotaID           int     `json:"anggota_id"`
+	UserID              *int    `json:"user_id,omitempty"`
+	NamaLengkap         *string `json:"nama_lengkap,omitempty"`
+	SimpananPokok       float64 `json:"simpanan_pokok"`
+	SimpananWajib       float64 `json:"simpanan_wajib"`
+	Saldo               float64 `json:"saldo"`
+	Shu                 float64 `json:"shu"`
+	Hutang              float64 `json:"hutang"`
+	TotalHak            float64 `json:"total_hak"`
+	TotalKewajiban      float64 `json:"total_kewajiban"`
+	PencairanBersih     float64 `json:"pencairan_bersih"`
+	MetodePencairan     string  `json:"metode_pencairan"`
+	Alasan              *string `json:"alasan,omitempty"`
+	ProcessedByUsername string  `json:"processed_by_username"`
+	CashAdjustmentID    *int    `json:"cash_adjustment_id,omitempty"`
+	CreatedAt           *string `json:"created_at,omitempty"`
 }
 
 type AdminAnggotaListResponse struct {

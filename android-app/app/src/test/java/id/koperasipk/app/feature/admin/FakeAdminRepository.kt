@@ -35,6 +35,7 @@ import id.koperasipk.app.feature.admin.data.OpnameMassalRequest
 import id.koperasipk.app.feature.admin.data.PengeluaranDto
 import id.koperasipk.app.feature.admin.data.PengeluaranListResponse
 import id.koperasipk.app.feature.admin.data.PkmAnalysisResponse
+import id.koperasipk.app.feature.admin.data.ProsesAnggotaKeluarRequest
 import id.koperasipk.app.feature.admin.data.ProsesKonversiShuRequest
 import id.koperasipk.app.feature.admin.data.ResetPasswordUserRequest
 import id.koperasipk.app.feature.admin.data.AdminRepository
@@ -42,6 +43,7 @@ import id.koperasipk.app.feature.admin.data.RestockBarangRequest
 import id.koperasipk.app.feature.admin.data.RevokeJabatanRequest
 import id.koperasipk.app.feature.admin.data.RiwayatRestockResponse
 import id.koperasipk.app.feature.admin.data.SetoranKasirItemDto
+import id.koperasipk.app.feature.admin.data.SettlementPreviewDto
 import id.koperasipk.app.feature.admin.data.ShuDistribusiResponse
 import id.koperasipk.app.feature.admin.data.ShuManagementDataDto
 import id.koperasipk.app.feature.admin.data.ShuManagementResponse
@@ -80,6 +82,8 @@ class FakeAdminRepository : AdminRepository {
     var updateUserResult: ApiResult<String> = ApiResult.Success("User diperbarui")
     var resetPasswordResult: ApiResult<String> = ApiResult.Success("Password direset")
     var hapusUserResult: ApiResult<String> = ApiResult.Success("User dihapus")
+    var settlementPreviewResult: ApiResult<SettlementPreviewDto> = ApiResult.Success(SettlementPreviewDto(canProcess = true))
+    var prosesKeluarResult: ApiResult<String> = ApiResult.Success("Penyelesaian anggota berhasil")
     var setoranResult: ApiResult<List<SetoranKasirItemDto>> = ApiResult.Success(emptyList())
     var approveSetoranResult: ApiResult<String> = ApiResult.Success("Setoran diproses")
     var shuManagementResult: ApiResult<ShuManagementDataDto> = ApiResult.Success(ShuManagementDataDto())
@@ -197,6 +201,8 @@ class FakeAdminRepository : AdminRepository {
     override suspend fun updateUser(request: UpdateUserRequest) = updateUserCalls.add(request).let { updateUserResult }
     override suspend fun resetPasswordUser(userId: Int, passwordBaru: String) = resetPasswordResult
     override suspend fun hapusUser(userId: Int) = hapusUserIds.add(userId).let { hapusUserResult }
+    override suspend fun getSettlementPreview(anggotaId: Int) = settlementPreviewResult
+    override suspend fun prosesAnggotaKeluar(request: ProsesAnggotaKeluarRequest) = prosesKeluarResult
     override suspend fun getSetoranKasir() = setoranResult
     override suspend fun approveSetoranKasir(setoranId: Int, action: String) =
         approveSetoranCalls.add(setoranId to action).let { approveSetoranResult }

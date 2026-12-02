@@ -1,14 +1,14 @@
 import { useEffect, useState, useMemo } from 'react'
 import toast from 'react-hot-toast'
 import { adminService } from '@/services/adminService'
-import { Anggota } from '@/types'
+import { Anggota, SettlementPreview } from '@/types'
 import { formatRupiah } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/Table'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Modal } from '@/components/ui/Modal'
 import { Input } from '@/components/ui/Input'
-import { Search, ChevronLeft, ChevronRight, Users, Wallet, HandCoins, CreditCard, UserCheck, Calculator, KeyRound } from 'lucide-react'
+import { Search, ChevronLeft, ChevronRight, Users, Wallet, HandCoins, CreditCard, UserCheck, Calculator, KeyRound, UserMinus } from 'lucide-react'
 
 export function DataAnggota() {
   const [anggota, setAnggota] = useState<Anggota[]>([])
@@ -24,6 +24,15 @@ export function DataAnggota() {
   const [resetPassword, setResetPassword] = useState('')
   const [resetConfirm, setResetConfirm] = useState('')
   const [resetting, setResetting] = useState(false)
+
+  // Settlement anggota keluar
+  const [statusFilter, setStatusFilter] = useState<'aktif' | 'keluar'>('aktif')
+  const [exitTarget, setExitTarget] = useState<Anggota | null>(null)
+  const [exitPreview, setExitPreview] = useState<SettlementPreview | null>(null)
+  const [loadingPreview, setLoadingPreview] = useState(false)
+  const [exitMethod, setExitMethod] = useState<'CASH' | 'BANK'>('CASH')
+  const [exitReason, setExitReason] = useState('')
+  const [processingExit, setProcessingExit] = useState(false)
 
   // Pagination & Search
   const [search, setSearch] = useState('')
@@ -46,7 +55,7 @@ export function DataAnggota() {
 
   // Derived state: sort alphabetically, then filter, then paginate
   const filteredAndSortedData = useMemo(() => {
-    let result = [...anggota]
+    let result = anggota.filter(a => (a.status_keanggotaan || 'aktif') === statusFilter)
     
     // Sort alphabetically by nama_lengkap (Ascending)
     result.sort((a, b) => (a.nama_lengkap || '').localeCompare(b.nama_lengkap || ''))
@@ -61,7 +70,7 @@ export function DataAnggota() {
     }
     
     return result
-  }, [anggota, search])
+  }, [anggota, search, statusFilter])
 
   const totalPages = Math.ceil(filteredAndSortedData.length / ITEMS_PER_PAGE) || 1
   const paginatedData = filteredAndSortedData.slice((page - 1) * ITEMS_PER_PAGE, page * ITEMS_PER_PAGE)
@@ -71,14 +80,17 @@ export function DataAnggota() {
 
   // Smart Analytics for Members (non-redundant with dashboard)
   const summary = useMemo(() => {
-    const total = anggota.length
-    const aktif = anggota.filter(a => a.saldo > 0).length
-    const berhutang = anggota.filter(a => a.hutang > 0).length
-    const totalSaldo = anggota.reduce((sum, item) => sum + (item.saldo || 0), 0)
+    const activeMembers = anggota.filter(a => (a.status_keanggotaan || 'aktif') !== 'keluar')
+    const exitedMembers = anggota.filter(a => a.status_keanggotaan === 'keluar')
+    const total = activeMembers.length
+    const aktif = activeMembers.filter(a => a.saldo > 0).length
+    const berhutang = activeMembers.filter(a => a.hutang > 0).length
+    const totalSaldo = activeMembers.reduce((sum, item) => sum + (item.saldo || 0), 0)
     const avgSaldo = total > 0 ? totalSaldo / total : 0
 
     return {
       totalAnggota: total,
+      totalKeluar: exitedMembers.length,
       anggotaAktif: aktif,
       anggotaBerhutang: berhutang,
       rataRataSaldo: avgSaldo
@@ -132,6 +144,44 @@ export function DataAnggota() {
       toast.error(error.response?.data?.message || 'Gagal mereset password')
     } finally {
       setResetting(false)
+    }
+  }
+
+  const handleOpenExit = async (item: Anggota) => {
+    setExitTarget(item)
+    setExitPreview(null)
+    setExitMethod('CASH')
+    setExitReason('')
+    setLoadingPreview(true)
+    try {
+      const preview = await adminService.getSettlementPreview(item.anggota_id)
+      setExitPreview(preview)
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || 'Gagal menghitung hak anggota')
+      setExitTarget(null)
+    } finally {
+      setLoadingPreview(false)
+    }
+  }
+
+  const handleConfirmExit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!exitTarget || !exitPreview?.can_process) return
+    setProcessingExit(true)
+    try {
+      const res = await adminService.prosesAnggotaKeluar({
+        anggota_id: exitTarget.anggota_id,
+        metode_pencairan: exitMethod,
+        alasan: exitReason || undefined,
+      })
+      toast.success(res.message || 'Anggota berhasil diproses keluar')
+      setExitTarget(null)
+      setExitPreview(null)
+      loadData()
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || 'Gagal memproses anggota keluar')
+    } finally {
+      setProcessingExit(false)
     }
   }
 
@@ -210,9 +260,30 @@ export function DataAnggota() {
 
       <Card className="shadow-sm border-slate-200 dark:border-slate-800 overflow-hidden bg-white dark:bg-slate-900">
         <div className="p-5 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row justify-between items-center gap-4">
-          <h3 className="font-bold text-lg text-slate-800 dark:text-white flex items-center gap-2">
-            Direktori Anggota
-          </h3>
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => { setStatusFilter('aktif'); setPage(1); }}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                statusFilter === 'aktif'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+              }`}
+            >
+              Aktif ({summary.totalAnggota})
+            </button>
+            <button
+              type="button"
+              onClick={() => { setStatusFilter('keluar'); setPage(1); }}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                statusFilter === 'keluar'
+                  ? 'bg-rose-600 text-white shadow-sm'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+              }`}
+            >
+              Nonaktif / Keluar ({summary.totalKeluar})
+            </button>
+          </div>
           <div className="w-full sm:w-80 relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input 
@@ -275,12 +346,23 @@ export function DataAnggota() {
                     <Button
                       size="sm"
                       variant="outline"
-                      disabled={item.shu <= 0}
+                      disabled={item.shu <= 0 || item.status_keanggotaan === 'keluar'}
                       onClick={() => handleOpenTopup(item)}
                       className="h-8 px-2.5 rounded-xl font-bold text-xs text-emerald-600 border-emerald-200 hover:bg-emerald-50 shrink-0"
                     >
                       <HandCoins className="w-3.5 h-3.5 mr-1" /> Cairkan
                     </Button>
+                    {item.status_keanggotaan !== 'keluar' && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleOpenExit(item)}
+                        title="Proses Anggota Keluar (Hitung Hak)"
+                        className="h-8 px-2 rounded-xl text-rose-600 border-rose-200 hover:bg-rose-50 shrink-0"
+                      >
+                        <UserMinus className="w-3.5 h-3.5" />
+                      </Button>
+                    )}
                   </div>
                 </div>
 
@@ -420,12 +502,23 @@ export function DataAnggota() {
                       <Button 
                         size="sm" 
                         variant="outline" 
-                        disabled={item.shu <= 0}
-                        className="h-8 px-3 font-semibold shadow-sm border-slate-200 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 dark:hover:bg-blue-900/30 transition-all text-xs" 
+                        disabled={item.shu <= 0 || item.status_keanggotaan === 'keluar'}
+                        className="h-8 px-3 mr-2 font-semibold shadow-sm border-slate-200 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 dark:hover:bg-blue-900/30 transition-all text-xs" 
                         onClick={() => handleOpenTopup(item)}
                       >
                         <HandCoins className="w-3.5 h-3.5 mr-1.5" /> Cairkan
                       </Button>
+                      {item.status_keanggotaan !== 'keluar' && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          title="Proses Anggota Keluar (Hitung Hak)"
+                          className="h-8 px-2.5 font-semibold shadow-sm border-rose-200 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20 text-xs"
+                          onClick={() => handleOpenExit(item)}
+                        >
+                          <UserMinus className="w-3.5 h-3.5 mr-1" /> Keluar
+                        </Button>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))
@@ -547,6 +640,121 @@ export function DataAnggota() {
             <Button type="button" variant="ghost" className="font-medium" onClick={() => setResetTarget(null)}>Batal</Button>
             <Button type="submit" loading={resetting} variant="danger" className="font-bold px-6">Reset Password</Button>
           </div>
+        </form>
+      </Modal>
+
+      <Modal
+        isOpen={!!exitTarget}
+        onClose={() => { if (!processingExit) { setExitTarget(null); setExitPreview(null); } }}
+        title="Penyelesaian Anggota Keluar (Hitung Hak)"
+      >
+        <form onSubmit={handleConfirmExit} className="space-y-4">
+          {loadingPreview || !exitPreview ? (
+            <div className="py-8 text-center text-sm text-slate-500">Menghitung rincian hak & kewajiban anggota...</div>
+          ) : (
+            <>
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2.5 text-sm">
+                <div className="pb-2 border-b border-slate-200 dark:border-slate-700">
+                  <p className="font-bold text-slate-900 dark:text-white">{exitPreview.nama_lengkap || exitTarget?.username}</p>
+                  <p className="text-xs text-slate-500">@{exitTarget?.username} • SHU 10% Pengurus & 30% Cadangan tetap utuh di Koperasi</p>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Simpanan Pokok</span>
+                  <span className="font-semibold">{formatRupiah(exitPreview.simpanan_pokok)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Simpanan Wajib</span>
+                  <span className="font-semibold">{formatRupiah(exitPreview.simpanan_wajib)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Saldo E-Wallet</span>
+                  <span className="font-semibold">{formatRupiah(exitPreview.saldo)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">SHU Anggota (60%)</span>
+                  <span className="font-semibold text-emerald-600">{formatRupiah(exitPreview.shu)}</span>
+                </div>
+                <div className="flex justify-between pt-2 border-t border-dashed border-slate-200 dark:border-slate-700">
+                  <span className="font-semibold text-slate-700 dark:text-slate-300">Total Hak Anggota</span>
+                  <span className="font-bold text-slate-900 dark:text-white">{formatRupiah(exitPreview.total_hak)}</span>
+                </div>
+                <div className="flex justify-between text-rose-600">
+                  <span>Dikurangi Sisa Hutang</span>
+                  <span className="font-semibold">- {formatRupiah(exitPreview.total_kewajiban)}</span>
+                </div>
+                <div className="flex justify-between items-center pt-2.5 border-t border-slate-200 dark:border-slate-700">
+                  <span className="font-bold text-slate-900 dark:text-white">Sisa Hak Wajib Dicairkan</span>
+                  <span className="text-lg font-extrabold text-emerald-600">{formatRupiah(exitPreview.pencairan_bersih)}</span>
+                </div>
+              </div>
+
+              {exitPreview.blockers.length > 0 && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs space-y-1">
+                  {exitPreview.blockers.map((b, idx) => (
+                    <p key={idx}>• {b}</p>
+                  ))}
+                </div>
+              )}
+
+              {exitPreview.can_process && (
+                <>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase">Sumber Kas Pencairan</label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setExitMethod('CASH')}
+                        className={`py-2 px-3 rounded-lg border text-xs font-bold transition-all ${
+                          exitMethod === 'CASH'
+                            ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-600'
+                        }`}
+                      >
+                        Tunai Kas (CASH)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setExitMethod('BANK')}
+                        className={`py-2 px-3 rounded-lg border text-xs font-bold transition-all ${
+                          exitMethod === 'BANK'
+                            ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-600'
+                        }`}
+                      >
+                        Transfer Rekening (BANK)
+                      </button>
+                    </div>
+                  </div>
+                  <Input
+                    label="Catatan / Alasan Keluar (Opsional)"
+                    placeholder="Contoh: Purna tugas / Pindah domisili"
+                    value={exitReason}
+                    onChange={e => setExitReason(e.target.value)}
+                  />
+                </>
+              )}
+
+              <div className="flex justify-end gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="font-medium"
+                  onClick={() => { setExitTarget(null); setExitPreview(null); }}
+                >
+                  Batal
+                </Button>
+                <Button
+                  type="submit"
+                  loading={processingExit}
+                  disabled={!exitPreview.can_process}
+                  variant="danger"
+                  className="font-bold px-5"
+                >
+                  Cairkan Hak & Nonaktifkan
+                </Button>
+              </div>
+            </>
+          )}
         </form>
       </Modal>
     </div>

@@ -52,6 +52,12 @@ interface AdminApi {
     @GET("admin/anggota")
     suspend fun getAnggota(): AdminAnggotaListResponse
 
+    @GET("admin/anggota/{id}/settlement-preview")
+    suspend fun getSettlementPreview(@Path("id") anggotaId: Int): SettlementPreviewResponse
+
+    @POST("admin/anggota/keluar")
+    suspend fun prosesAnggotaKeluar(@Body request: ProsesAnggotaKeluarRequest): AdminMessageResponse
+
     @POST("admin/tambah-user")
     suspend fun tambahUser(@Body request: TambahUserRequest): AdminMessageResponse
 

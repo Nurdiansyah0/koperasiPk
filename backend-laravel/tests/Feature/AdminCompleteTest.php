@@ -165,6 +165,50 @@ class AdminCompleteTest extends TestCase
             ]);
         $response->assertStatus(200);
         $this->assertNull(User::find($user->user_id));
+
+        // Member with financial balance cannot be hard-deleted; must use exit settlement
+        $resAdd2 = $this->withHeader('Authorization', "Bearer {$this->token}")
+            ->postJson('/laravel/api/admin/tambah-user', [
+                'username' => 'member_keluar_test',
+                'password' => 'password123',
+                'role' => 'anggota',
+                'nama_lengkap' => 'Member Keluar Test',
+            ]);
+        $resAdd2->assertStatus(200);
+        $userKeluar = User::where('username', 'member_keluar_test')->with('anggota')->firstOrFail();
+        $userKeluar->anggota->update([
+            'simpanan_pokok' => 300000,
+            'saldo' => 50000,
+            'shu' => 120000,
+            'hutang' => 70000,
+        ]);
+
+        // Attempt hard delete -> 422 with settlement preview
+        $resBlock = $this->withHeader('Authorization', "Bearer {$this->token}")
+            ->postJson('/laravel/api/admin/hapus-user', [
+                'user_id' => $userKeluar->user_id,
+            ]);
+        $resBlock->assertStatus(422)
+            ->assertJsonPath('requires_exit_settlement', true)
+            ->assertJsonPath('settlement_preview.pencairan_bersih', 400000);
+
+        // Process exit settlement (300k + 50k + 120k - 70k = 400k)
+        $resExit = $this->withHeader('Authorization', "Bearer {$this->token}")
+            ->postJson('/laravel/api/admin/anggota/keluar', [
+                'anggota_id' => $userKeluar->anggota->anggota_id,
+                'metode_pencairan' => 'CASH',
+                'alasan' => 'Pindah tugas',
+            ]);
+        $resExit->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.pencairan_bersih', 400000)
+            ->assertJsonPath('data.status_keanggotaan', 'keluar');
+
+        $freshAnggota = $userKeluar->anggota->fresh();
+        $this->assertEquals('keluar', $freshAnggota->status_keanggotaan);
+        $this->assertEquals(0.0, (float) $freshAnggota->simpanan_pokok);
+        $this->assertEquals(0.0, (float) $freshAnggota->shu);
+        $this->assertEquals(0.0, (float) $freshAnggota->hutang);
     }
 
     public function test_setoran_kasir()

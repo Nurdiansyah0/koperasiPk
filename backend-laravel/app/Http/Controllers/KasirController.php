@@ -310,6 +310,10 @@ class KasirController extends Controller
                 'anggota_id', 'user_id', 'nama_lengkap',
                 'saldo', 'hutang', 'shu', 'simpanan_pokok'
             )
+                ->where(function ($q) {
+                    $q->whereNull('status_keanggotaan')
+                        ->orWhere('status_keanggotaan', '!=', 'keluar');
+                })
                 ->with('user:user_id,username')
                 ->orderBy('nama_lengkap', 'asc')
                 ->get()
