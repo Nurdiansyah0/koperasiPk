@@ -92,16 +92,22 @@ class AdminSopAuditTest extends TestCase
         $this->assertEquals(50, $created->stok);
         $this->assertEquals($sampleImg, $created->gambar);
 
-        // Verify Kasir & Anggota catalog endpoints also expose gambar
+        // Verify Kasir & Anggota catalog endpoints also expose gambar using their respective role tokens
+        $kasirToken = $this->kasir->createToken('kasir_audit_token')->plainTextToken;
+        $anggotaUser = User::where('role', 'anggota')->firstOrFail();
+        $anggotaToken = $anggotaUser->createToken('anggota_audit_token')->plainTextToken;
+
         $this->assertGreaterThan(0, (int) $created->stok_toko, 'stok_toko must be > 0');
-        $resKasirCatalog = $this->authGet('/laravel/api/kasir/barang-belanja');
+        $resKasirCatalog = $this->withHeader('Authorization', "Bearer {$kasirToken}")
+            ->getJson('/laravel/api/kasir/barang-belanja');
         $resKasirCatalog->assertStatus(200)->assertJson(['success' => true]);
         $kasirData = collect($resKasirCatalog->json('data'));
         $kasirItem = $kasirData->firstWhere('barang_id', $created->barang_id);
         $this->assertNotNull($kasirItem, 'Barang #' . $created->barang_id . ' not found in kasir catalog (count=' . $kasirData->count() . ')');
         $this->assertEquals($sampleImg, $kasirItem['gambar'] ?? null);
 
-        $resAnggotaCatalog = $this->authGet('/laravel/api/anggota/barang');
+        $resAnggotaCatalog = $this->withHeader('Authorization', "Bearer {$anggotaToken}")
+            ->getJson('/laravel/api/anggota/barang');
         $resAnggotaCatalog->assertStatus(200)->assertJson(['success' => true]);
         $anggotaItem = collect($resAnggotaCatalog->json('data'))->firstWhere('barang_id', $created->barang_id);
         $this->assertNotNull($anggotaItem);
@@ -121,8 +127,11 @@ class AdminSopAuditTest extends TestCase
         $this->assertNull($created->gambar);
 
         // Verify Kasir catalog cache invalidated after photo removal
-        $resKasirAfterUpdate = $this->authGet('/laravel/api/kasir/barang-belanja');
+        $resKasirAfterUpdate = $this->withHeader('Authorization', "Bearer {$kasirToken}")
+            ->getJson('/laravel/api/kasir/barang-belanja');
+        $resKasirAfterUpdate->assertStatus(200)->assertJson(['success' => true]);
         $kasirUpdatedItem = collect($resKasirAfterUpdate->json('data'))->firstWhere('barang_id', $created->barang_id);
+        $this->assertNotNull($kasirUpdatedItem);
         $this->assertNull($kasirUpdatedItem['gambar'] ?? null);
 
         // 4. Hapus Barang
