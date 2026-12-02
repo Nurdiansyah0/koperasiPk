@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
@@ -18,6 +19,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import id.koperasipk.app.core.designsystem.KoperasiTheme
 import id.koperasipk.app.core.designsystem.LoadingState
+import id.koperasipk.app.core.update.AppUpdateDialog
 import id.koperasipk.app.feature.admin.AdminRoot
 import id.koperasipk.app.feature.anggota.AnggotaRoot
 import id.koperasipk.app.feature.auth.AuthViewModel
@@ -137,7 +139,21 @@ class MainActivity : ComponentActivity() {
             KoperasiTheme {
                 val isInitialized by container.sessionManager.isInitialized.collectAsStateWithLifecycle()
                 val session by container.sessionManager.sessionFlow.collectAsStateWithLifecycle()
+                val updateState by container.appUpdateManager.state.collectAsStateWithLifecycle()
                 val scope = rememberCoroutineScope()
+                val activityContext = LocalContext.current
+
+                LaunchedEffect(Unit) {
+                    container.appUpdateManager.autoCheckOnce()
+                }
+
+                AppUpdateDialog(
+                    state = updateState,
+                    onUpdateClick = {
+                        scope.launch { container.appUpdateManager.downloadAndInstall(activityContext) }
+                    },
+                    onDismiss = { container.appUpdateManager.dismissDialog() },
+                )
 
                 val currentSession = session
                 LaunchedEffect(currentSession?.role) {

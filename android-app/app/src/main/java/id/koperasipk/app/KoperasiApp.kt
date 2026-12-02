@@ -9,6 +9,7 @@ import id.koperasipk.app.core.datastore.SessionManager
 import id.koperasipk.app.core.datastore.TokenStore
 import id.koperasipk.app.core.network.KoperasiApi
 import id.koperasipk.app.core.network.NetworkModule
+import id.koperasipk.app.core.update.AppUpdateManager
 import id.koperasipk.app.feature.auth.AuthRepository
 import io.sentry.Sentry
 import io.sentry.android.core.SentryAndroid
@@ -43,6 +44,10 @@ class AppContainer(context: Context) {
         sessionManager = sessionManager,
         json = json,
         offlineCache = offlineCache,
+    )
+    val appUpdateManager: AppUpdateManager = AppUpdateManager(
+        appContext = appContext,
+        json = json,
     )
 
     inline fun <reified T> createService(): T = retrofit.create(T::class.java)
