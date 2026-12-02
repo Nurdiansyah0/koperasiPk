@@ -92,13 +92,11 @@ class AdminSopAuditTest extends TestCase
         $this->assertEquals(50, $created->stok);
         $this->assertEquals($sampleImg, $created->gambar);
 
-        // Verify Kasir & Anggota catalog endpoints also expose gambar using their respective role tokens
-        $kasirToken = $this->kasir->createToken('kasir_audit_token')->plainTextToken;
+        // Verify Kasir & Anggota catalog endpoints also expose gambar using their respective role guards
         $anggotaUser = User::where('role', 'anggota')->firstOrFail();
-        $anggotaToken = $anggotaUser->createToken('anggota_audit_token')->plainTextToken;
 
         $this->assertGreaterThan(0, (int) $created->stok_toko, 'stok_toko must be > 0');
-        $resKasirCatalog = $this->withHeader('Authorization', "Bearer {$kasirToken}")
+        $resKasirCatalog = $this->actingAs($this->kasir, 'sanctum')
             ->getJson('/laravel/api/kasir/barang-belanja');
         $resKasirCatalog->assertStatus(200)->assertJson(['success' => true]);
         $kasirData = collect($resKasirCatalog->json('data'));
@@ -106,15 +104,16 @@ class AdminSopAuditTest extends TestCase
         $this->assertNotNull($kasirItem, 'Barang #' . $created->barang_id . ' not found in kasir catalog (count=' . $kasirData->count() . ')');
         $this->assertEquals($sampleImg, $kasirItem['gambar'] ?? null);
 
-        $resAnggotaCatalog = $this->withHeader('Authorization', "Bearer {$anggotaToken}")
+        $resAnggotaCatalog = $this->actingAs($anggotaUser, 'sanctum')
             ->getJson('/laravel/api/anggota/barang');
         $resAnggotaCatalog->assertStatus(200)->assertJson(['success' => true]);
         $anggotaItem = collect($resAnggotaCatalog->json('data'))->firstWhere('barang_id', $created->barang_id);
         $this->assertNotNull($anggotaItem);
         $this->assertEquals($sampleImg, $anggotaItem['gambar'] ?? null);
 
-        // 3. Update Barang
-        $resUpdate = $this->authPost('/laravel/api/admin/update-barang', [
+        // 3. Update Barang (switch guard back to admin)
+        $resUpdate = $this->actingAs($this->admin, 'sanctum')
+            ->postJson('/laravel/api/admin/update-barang', [
             'barang_id' => $created->barang_id,
             'nama_barang' => 'Test Barang SOP Audit Updated',
             'gambar' => null,
@@ -127,14 +126,15 @@ class AdminSopAuditTest extends TestCase
         $this->assertNull($created->gambar);
 
         // Verify Kasir catalog cache invalidated after photo removal
-        $resKasirAfterUpdate = $this->withHeader('Authorization', "Bearer {$kasirToken}")
+        $resKasirAfterUpdate = $this->actingAs($this->kasir, 'sanctum')
             ->getJson('/laravel/api/kasir/barang-belanja');
         $resKasirAfterUpdate->assertStatus(200)->assertJson(['success' => true]);
         $kasirUpdatedItem = collect($resKasirAfterUpdate->json('data'))->firstWhere('barang_id', $created->barang_id);
         $this->assertNotNull($kasirUpdatedItem);
         $this->assertNull($kasirUpdatedItem['gambar'] ?? null);
 
-        // 4. Hapus Barang
+        // 4. Hapus Barang (switch guard back to admin)
+        $this->actingAs($this->admin, 'sanctum');
         $resDel = $this->authPost('/laravel/api/admin/hapus-barang', [
             'barang_id' => $created->barang_id,
         ]);
