@@ -183,6 +183,7 @@ fun BelanjaScreen(
                             totalFormatted = CurrencyFormatter.format(state.cartEstimatedTotal),
                             ctaLabel = "Keranjang",
                             onClick = { viewModel.onEvent(BelanjaEvent.OpenCartSheet) },
+                            onClear = { viewModel.onEvent(BelanjaEvent.ClearCart) },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .padding(horizontal = 16.dp, vertical = 12.dp),

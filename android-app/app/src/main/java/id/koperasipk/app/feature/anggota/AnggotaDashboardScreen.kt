@@ -421,6 +421,7 @@ fun AnggotaDashboardScreen(
                             totalFormatted = CurrencyFormatter.format(belanjaState.cartEstimatedTotal),
                             ctaLabel = "Keranjang",
                             onClick = { belanjaViewModel.onEvent(BelanjaEvent.OpenCartSheet) },
+                            onClear = { belanjaViewModel.onEvent(BelanjaEvent.ClearCart) },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .padding(horizontal = 16.dp, vertical = 12.dp),

@@ -62,6 +62,7 @@ class BelanjaViewModel(
 
     fun onEvent(event: BelanjaEvent) {
         when (event) {
+            BelanjaEvent.ClearCart -> _uiState.update { it.copy(cartItems = emptyList()) }
             BelanjaEvent.Refresh -> refresh(isInitial = false)
             is BelanjaEvent.SearchChanged -> {
                 searchFlow.value = event.query

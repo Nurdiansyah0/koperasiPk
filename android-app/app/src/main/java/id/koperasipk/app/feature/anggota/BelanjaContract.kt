@@ -74,6 +74,7 @@ sealed interface BelanjaEvent {
     data class AddPaket(val paket: PaketBelanjaDto) : BelanjaEvent
     data class UpdateCartQty(val barangId: Int, val delta: Int) : BelanjaEvent
     data class RemoveCartItem(val barangId: Int) : BelanjaEvent
+    data object ClearCart : BelanjaEvent
     data class MetodeSelected(val metode: MetodePembayaranOption) : BelanjaEvent
     data object OpenCartSheet : BelanjaEvent
     data object DismissCartSheet : BelanjaEvent

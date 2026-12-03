@@ -86,6 +86,26 @@ data class RiwayatTransaksiUiState(
 
     val totalNonTunaiFiltered: Double
         get() = (totalOmsetFiltered - totalTunaiFiltered).coerceAtLeast(0.0)
+
+    val effectiveTotalPages: Int
+        get() = if (lastPage > 1) {
+            lastPage
+        } else {
+            ((filteredItems.size + CLIENT_PAGE_SIZE - 1) / CLIENT_PAGE_SIZE).coerceAtLeast(1)
+        }
+
+    val pagedItems: List<RiwayatTransaksiDto>
+        get() {
+            if (lastPage > 1 || filteredItems.isEmpty()) return filteredItems
+            val safe = currentPage.coerceIn(1, effectiveTotalPages)
+            val from = (safe - 1) * CLIENT_PAGE_SIZE
+            val to = minOf(from + CLIENT_PAGE_SIZE, filteredItems.size)
+            return if (from < to) filteredItems.subList(from, to) else emptyList()
+        }
+
+    companion object {
+        const val CLIENT_PAGE_SIZE = 15
+    }
 }
 
 sealed interface RiwayatTransaksiEvent {

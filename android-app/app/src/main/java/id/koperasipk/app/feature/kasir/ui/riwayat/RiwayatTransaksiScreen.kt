@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -89,6 +90,7 @@ import id.koperasipk.app.core.designsystem.KoperasiPullToRefreshBox
 import id.koperasipk.app.core.designsystem.KoperasiTopBar
 import id.koperasipk.app.core.designsystem.LoadingState
 import id.koperasipk.app.core.designsystem.StatusBadge
+import id.koperasipk.app.feature.admin.ui.AdminPaginationFooter
 import id.koperasipk.app.core.designsystem.statusBadgeVariant
 import id.koperasipk.app.feature.kasir.data.RiwayatTransaksiDto
 import kotlinx.coroutines.launch
@@ -115,24 +117,6 @@ fun RiwayatTransaksiScreen(
             when (effect) {
                 is RiwayatTransaksiEffect.ShowMessage -> snackbarHostState.showSnackbar(effect.message)
             }
-        }
-    }
-
-    val shouldLoadMore by remember(listState, state.canLoadMore) {
-        derivedStateOf {
-            if (!state.canLoadMore) {
-                false
-            } else {
-                val layoutInfo = listState.layoutInfo
-                val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                layoutInfo.totalItemsCount > 0 && lastVisible >= layoutInfo.totalItemsCount - 3
-            }
-        }
-    }
-
-    LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore) {
-            viewModel.onEvent(RiwayatTransaksiEvent.LoadNextPage)
         }
     }
 
@@ -250,8 +234,8 @@ fun RiwayatTransaksiScreen(
                 )
             }
             else -> {
-                val groupedItems = remember(state.filteredItems) {
-                    state.filteredItems.groupBy { DateFormatter.dateKey(it.createdAt) }
+                val groupedItems = remember(state.pagedItems) {
+                    state.pagedItems.groupBy { DateFormatter.dateKey(it.createdAt) }
                 }
 
                 KoperasiPullToRefreshBox(
@@ -429,6 +413,23 @@ fun RiwayatTransaksiScreen(
                                 ) {
                                     CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
                                 }
+                            }
+                        }
+
+                        if (state.effectiveTotalPages > 1) {
+                            item(key = "riwayat_pagination") {
+                                AdminPaginationFooter(
+                                    currentPage = state.currentPage,
+                                    totalPages = state.effectiveTotalPages,
+                                    totalItems = if (state.lastPage > 1) state.totalCount.coerceAtLeast(state.items.size) else state.filteredItems.size,
+                                    onPrevPage = {
+                                        viewModel.onEvent(RiwayatTransaksiEvent.ChangePage(state.currentPage - 1))
+                                    },
+                                    onNextPage = {
+                                        viewModel.onEvent(RiwayatTransaksiEvent.ChangePage(state.currentPage + 1))
+                                    },
+                                    modifier = Modifier.navigationBarsPadding(),
+                                )
                             }
                         }
                     }

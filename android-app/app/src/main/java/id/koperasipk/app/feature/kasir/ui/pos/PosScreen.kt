@@ -164,6 +164,7 @@ fun PosScreen(
                         totalFormatted = CurrencyFormatter.format(state.cartPreviewTotal),
                         ctaLabel = "Lanjut Bayar",
                         onClick = { viewModel.onEvent(PosEvent.SetCartSheetVisible(true)) },
+                        onClear = { viewModel.onEvent(PosEvent.ClearCart) },
                     )
                 }
             }

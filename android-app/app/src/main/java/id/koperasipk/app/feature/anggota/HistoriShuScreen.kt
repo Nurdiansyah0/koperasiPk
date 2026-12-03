@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import id.koperasipk.app.feature.admin.ui.AdminPaginationFooter
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.koperasipk.app.core.common.CurrencyFormatter
@@ -152,8 +154,8 @@ fun HistoriShuScreen(
                             )
                         }
 
-                        val itemsList = data?.items.orEmpty()
-                        if (itemsList.isEmpty()) {
+                        val itemsList = state.pagedItems
+                        if (state.allItems.isEmpty()) {
                             item(key = "shu_empty") {
                                 EmptyState(
                                     title = "Belum ada rincian SHU masuk",
@@ -195,6 +197,22 @@ fun HistoriShuScreen(
                                             }
                                         }
                                     }
+                                }
+                            }
+                            if (state.totalPages > 1) {
+                                item(key = "shu_pagination") {
+                                    AdminPaginationFooter(
+                                        currentPage = state.currentPage,
+                                        totalPages = state.totalPages,
+                                        totalItems = state.allItems.size,
+                                        onPrevPage = {
+                                            viewModel.onEvent(HistoriShuEvent.PageChanged(state.currentPage - 1))
+                                        },
+                                        onNextPage = {
+                                            viewModel.onEvent(HistoriShuEvent.PageChanged(state.currentPage + 1))
+                                        },
+                                        modifier = Modifier.navigationBarsPadding(),
+                                    )
                                 }
                             }
                         }

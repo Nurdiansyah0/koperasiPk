@@ -1,4 +1,5 @@
 import React, { Suspense, lazy } from 'react'
+import { AndroidApkBanner } from './components/AndroidApkBanner'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { Toaster } from 'react-hot-toast'
 import { AppLayout } from './components/layout/AppLayout'
@@ -123,6 +124,7 @@ export function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>
+      <AndroidApkBanner />
     </>
   )
 }

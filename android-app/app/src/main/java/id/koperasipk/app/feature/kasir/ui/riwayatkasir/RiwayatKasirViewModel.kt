@@ -38,8 +38,11 @@ class RiwayatKasirViewModel(
         when (event) {
             RiwayatKasirEvent.Load -> load(isRefresh = false)
             RiwayatKasirEvent.Refresh -> load(isRefresh = true)
-            is RiwayatKasirEvent.FilterSelected -> _uiState.update { it.copy(filter = event.filter) }
-            is RiwayatKasirEvent.SearchChanged -> _uiState.update { it.copy(searchQuery = event.query) }
+            is RiwayatKasirEvent.FilterSelected -> _uiState.update { it.copy(filter = event.filter, currentPage = 1) }
+            is RiwayatKasirEvent.SearchChanged -> _uiState.update { it.copy(searchQuery = event.query, currentPage = 1) }
+            is RiwayatKasirEvent.PageChanged -> _uiState.update {
+                it.copy(currentPage = event.page.coerceIn(1, it.totalPages))
+            }
             is RiwayatKasirEvent.SelectReceipt -> _uiState.update { it.copy(selectedReceipt = event.trx) }
         }
     }
@@ -102,6 +105,7 @@ class RiwayatKasirViewModel(
                         isRefreshing = false,
                         errorMessage = null,
                         activities = items,
+                        currentPage = 1,
                     )
                 }
             }

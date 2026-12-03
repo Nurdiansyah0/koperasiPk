@@ -295,6 +295,7 @@ fun KasirDashboardScreen(
                             totalFormatted = CurrencyFormatter.format(posState.cartPreviewTotal),
                             ctaLabel = "Lanjut Bayar",
                             onClick = { posViewModel.onEvent(PosEvent.SetCartSheetVisible(true)) },
+                            onClear = { posViewModel.onEvent(PosEvent.ClearCart) },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .padding(horizontal = 16.dp, vertical = 12.dp),

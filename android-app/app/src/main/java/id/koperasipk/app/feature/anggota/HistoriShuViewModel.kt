@@ -18,11 +18,32 @@ data class HistoriShuUiState(
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
     val data: HistoriShuDataDto? = null,
+    val currentPage: Int = 1,
     val errorMessage: String? = null,
-)
+) {
+    val allItems: List<HistoriShuItemDto>
+        get() = data?.items.orEmpty()
+
+    val totalPages: Int
+        get() = ((allItems.size + PAGE_SIZE - 1) / PAGE_SIZE).coerceAtLeast(1)
+
+    val pagedItems: List<HistoriShuItemDto>
+        get() {
+            if (allItems.isEmpty()) return emptyList()
+            val safe = currentPage.coerceIn(1, totalPages)
+            val from = (safe - 1) * PAGE_SIZE
+            val to = minOf(from + PAGE_SIZE, allItems.size)
+            return if (from < to) allItems.subList(from, to) else emptyList()
+        }
+
+    companion object {
+        const val PAGE_SIZE = 15
+    }
+}
 
 sealed interface HistoriShuEvent {
     data object Refresh : HistoriShuEvent
+    data class PageChanged(val page: Int) : HistoriShuEvent
 }
 
 class HistoriShuViewModel(
@@ -41,6 +62,9 @@ class HistoriShuViewModel(
     fun onEvent(event: HistoriShuEvent) {
         when (event) {
             HistoriShuEvent.Refresh -> load(isInitial = false)
+            is HistoriShuEvent.PageChanged -> {
+                _uiState.update { it.copy(currentPage = event.page.coerceIn(1, it.totalPages)) }
+            }
         }
     }
 
@@ -62,6 +86,7 @@ class HistoriShuViewModel(
                                 isLoading = false,
                                 isRefreshing = false,
                                 data = result.data,
+                                currentPage = 1,
                                 errorMessage = null,
                             )
                         }

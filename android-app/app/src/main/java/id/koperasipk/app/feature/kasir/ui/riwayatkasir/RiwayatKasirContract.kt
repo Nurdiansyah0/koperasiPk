@@ -55,6 +55,7 @@ data class RiwayatKasirUiState(
     val activities: List<KasirActivityItem> = emptyList(),
     val filter: RiwayatKasirFilter = RiwayatKasirFilter.SEMUA,
     val searchQuery: String = "",
+    val currentPage: Int = 1,
     val selectedReceipt: RiwayatTransaksiDto? = null,
 ) {
     val filteredActivities: List<KasirActivityItem>
@@ -100,8 +101,24 @@ data class RiwayatKasirUiState(
     val serahTerimaCount: Int
         get() = activities.count { it is KasirActivityItem.SerahTerima }
 
+    val totalPages: Int
+        get() = ((filteredActivities.size + PAGE_SIZE - 1) / PAGE_SIZE).coerceAtLeast(1)
+
+    val pagedActivities: List<KasirActivityItem>
+        get() {
+            if (filteredActivities.isEmpty()) return emptyList()
+            val safe = currentPage.coerceIn(1, totalPages)
+            val from = (safe - 1) * PAGE_SIZE
+            val to = minOf(from + PAGE_SIZE, filteredActivities.size)
+            return if (from < to) filteredActivities.subList(from, to) else emptyList()
+        }
+
     val groupedByDate: Map<String, List<KasirActivityItem>>
-        get() = filteredActivities.groupBy { DateFormatter.dateKey(it.createdAt) }
+        get() = pagedActivities.groupBy { DateFormatter.dateKey(it.createdAt) }
+
+    companion object {
+        const val PAGE_SIZE = 15
+    }
 }
 
 sealed interface RiwayatKasirEvent {
@@ -109,6 +126,7 @@ sealed interface RiwayatKasirEvent {
     data object Refresh : RiwayatKasirEvent
     data class FilterSelected(val filter: RiwayatKasirFilter) : RiwayatKasirEvent
     data class SearchChanged(val query: String) : RiwayatKasirEvent
+    data class PageChanged(val page: Int) : RiwayatKasirEvent
     data class SelectReceipt(val trx: RiwayatTransaksiDto?) : RiwayatKasirEvent
 }
 

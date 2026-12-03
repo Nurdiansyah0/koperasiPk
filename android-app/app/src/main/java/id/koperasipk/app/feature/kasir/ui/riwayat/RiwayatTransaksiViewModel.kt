@@ -91,8 +91,12 @@ class RiwayatTransaksiViewModel(
             }
             is RiwayatTransaksiEvent.ChangePage -> {
                 val s = _uiState.value
-                val target = event.page.coerceIn(1, s.lastPage.coerceAtLeast(1))
-                load(page = target, awal = s.tanggalAwal, akhir = s.tanggalAkhir, isRefresh = false)
+                val target = event.page.coerceIn(1, s.effectiveTotalPages)
+                if (s.lastPage > 1) {
+                    load(page = target, awal = s.tanggalAwal, akhir = s.tanggalAkhir, isRefresh = false)
+                } else {
+                    _uiState.update { it.copy(currentPage = target) }
+                }
             }
         }
     }

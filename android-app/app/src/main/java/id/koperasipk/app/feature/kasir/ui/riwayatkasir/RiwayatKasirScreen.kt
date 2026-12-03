@@ -70,6 +70,7 @@ import id.koperasipk.app.core.designsystem.KoperasiPullToRefreshBox
 import id.koperasipk.app.core.designsystem.KoperasiTopBar
 import id.koperasipk.app.core.designsystem.LoadingState
 import id.koperasipk.app.core.designsystem.StatusBadge
+import id.koperasipk.app.feature.admin.ui.AdminPaginationFooter
 import id.koperasipk.app.core.designsystem.statusBadgeVariant
 import id.koperasipk.app.feature.kasir.data.RiwayatTransaksiDto
 import id.koperasipk.app.feature.kasir.data.SerahTerimaDto
@@ -239,6 +240,21 @@ fun RiwayatKasirScreen(
                                             is KasirActivityItem.Setoran -> SetoranActivityCard(setoran = item.setoran)
                                             is KasirActivityItem.SerahTerima -> SerahTerimaActivityCard(shift = item.shift)
                                         }
+                                    }
+                                }
+                                if (state.totalPages > 1) {
+                                    item(key = "riwayat_kasir_pagination") {
+                                        AdminPaginationFooter(
+                                            currentPage = state.currentPage,
+                                            totalPages = state.totalPages,
+                                            totalItems = state.filteredActivities.size,
+                                            onPrevPage = {
+                                                viewModel.onEvent(RiwayatKasirEvent.PageChanged(state.currentPage - 1))
+                                            },
+                                            onNextPage = {
+                                                viewModel.onEvent(RiwayatKasirEvent.PageChanged(state.currentPage + 1))
+                                            },
+                                        )
                                     }
                                 }
                             }

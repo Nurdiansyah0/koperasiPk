@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Close
@@ -122,7 +124,9 @@ fun BalanceHeroCard(
     badgeText: String? = null,
 ) {
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .navigationBarsPadding()
+            .fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
         color = BrandNavy,
         shadowElevation = 4.dp,
@@ -673,10 +677,13 @@ fun StickyCartBar(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     ctaLabel: String = "Checkout",
+    onClear: (() -> Unit)? = null,
 ) {
     val haptic = LocalHapticFeedback.current
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .navigationBarsPadding()
+            .fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         color = BrandNavy,
         tonalElevation = 0.dp,
@@ -733,6 +740,23 @@ fun StickyCartBar(
                 }
             }
             Spacer(modifier = Modifier.width(12.dp))
+            if (onClear != null) {
+                IconButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClear()
+                    },
+                    modifier = Modifier.size(38.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Delete,
+                        contentDescription = "Kosongkan keranjang",
+                        tint = Color(0xFFFCA5A5),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+            }
             Button(
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
