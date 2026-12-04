@@ -27,10 +27,17 @@ export function AndroidApkBanner() {
     fetch(RELEASES_API_URL)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        const apkAsset = data?.assets?.find(
+        const apkAssets = (data?.assets || []).filter(
           (a: { name?: string; browser_download_url?: string }) =>
             typeof a.name === 'string' && a.name.endsWith('.apk'),
         )
+        const apkAsset =
+          apkAssets.find(
+            (a: { name?: string }) =>
+              a.name?.includes('release') && !a.name?.includes('debug'),
+          ) ||
+          apkAssets.find((a: { name?: string }) => !a.name?.includes('debug')) ||
+          apkAssets[0]
         if (apkAsset?.browser_download_url) {
           setDownloadUrl(apkAsset.browser_download_url)
         }
