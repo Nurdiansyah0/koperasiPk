@@ -129,7 +129,6 @@ jobs:
           draft: false
           prerelease: ${{ contains(github.ref_name, 'beta') || contains(github.ref_name, 'rc') }}
           files: |
-            android-app/app/build/outputs/apk/dev/debug/*.apk
             android-app/app/build/outputs/apk/prod/release/*.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
